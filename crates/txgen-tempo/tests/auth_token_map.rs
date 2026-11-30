@@ -299,9 +299,9 @@ fn is_lower_hex(value: &str) -> bool {
 fn wait_for_map(path: &Path, timeout: Duration) -> BTreeMap<String, String> {
     let deadline = Instant::now() + timeout;
     loop {
-        if let Ok(bytes) = fs::read(path) &&
-            let Ok(map) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes) &&
-            !map.is_empty()
+        if let Ok(bytes) = fs::read(path)
+            && let Ok(map) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes)
+            && !map.is_empty()
         {
             return map;
         }

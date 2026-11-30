@@ -242,10 +242,10 @@ fn submission_may_have_been_accepted(error: &alloy_transport::TransportError) ->
 
 fn known_transaction_error(message: &str) -> bool {
     let message = message.to_ascii_lowercase();
-    message.contains("already known") ||
-        message.starts_with("known transaction") ||
-        message.contains("transaction already known") ||
-        message.contains("already imported")
+    message.contains("already known")
+        || message.starts_with("known transaction")
+        || message.contains("transaction already known")
+        || message.contains("already imported")
 }
 
 impl std::fmt::Display for RpcSubmitError {
@@ -463,8 +463,8 @@ impl RpcSubmitter {
             })?;
 
         let details = value.map(decode_receipt_details).transpose()?;
-        if let Some(details) = &details &&
-            details.receipt.transaction_hash() != tx_hash
+        if let Some(details) = &details
+            && details.receipt.transaction_hash() != tx_hash
         {
             eyre::bail!("receipt lookup returned a different transaction hash");
         }
@@ -532,8 +532,8 @@ impl RpcSubmitter {
                 .await
                 .map_err(|_| eyre::eyre!("RPC submitter semaphore closed"))?;
 
-            if let Some(limiter) = &self.rate_limiter &&
-                let Some(delay) = limiter.try_acquire_or_delay()
+            if let Some(limiter) = &self.rate_limiter
+                && let Some(delay) = limiter.try_acquire_or_delay()
             {
                 drop(permit);
                 tokio::time::sleep(delay).await;
@@ -984,8 +984,8 @@ impl Sender {
             inclusion_keys,
             depends_on,
         } = tx;
-        if let Some(spec) = &late_sign &&
-            self.late_signer.is_none()
+        if let Some(spec) = &late_sign
+            && self.late_signer.is_none()
         {
             return Err(missing_late_signer(spec));
         }
@@ -1055,16 +1055,16 @@ impl Sender {
             first_error = Some(failure.error);
         }
 
-        while !self.pending.is_empty() ||
-            !self.active_keys.is_empty() ||
-            self.in_flight_setup > 0 ||
-            self.in_flight_pending > 0
+        while !self.pending.is_empty()
+            || !self.active_keys.is_empty()
+            || self.in_flight_setup > 0
+            || self.in_flight_pending > 0
         {
             match self.completion_rx.recv().await {
                 Some(completion) => {
                     self.handle_completion(completion);
-                    if first_error.is_none() &&
-                        let Err(failure) = self.pump().await
+                    if first_error.is_none()
+                        && let Err(failure) = self.pump().await
                     {
                         self.pending.clear();
                         first_error = Some(failure.error);
@@ -1178,8 +1178,8 @@ impl Sender {
                 break;
             };
 
-            if let Some(limiter) = &self.rate_limiter &&
-                let Some(delay) = limiter.try_acquire_or_delay()
+            if let Some(limiter) = &self.rate_limiter
+                && let Some(delay) = limiter.try_acquire_or_delay()
             {
                 drop(permit);
                 tokio::time::sleep(delay).await;
@@ -1235,8 +1235,8 @@ impl Sender {
         let mut blocked_keys = self.active_keys.clone();
 
         for (index, pending) in self.pending.iter().enumerate() {
-            let is_blocked = pending.scheduling_keys().any(|key| blocked_keys.contains(key)) ||
-                pending.depends_on.iter().any(|id| !self.completed_setup.contains(id));
+            let is_blocked = pending.scheduling_keys().any(|key| blocked_keys.contains(key))
+                || pending.depends_on.iter().any(|id| !self.completed_setup.contains(id));
 
             if is_blocked {
                 for key in pending.scheduling_keys() {

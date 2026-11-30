@@ -127,7 +127,9 @@ impl MockState {
             }
             "eth_getBlockByNumber" => {
                 if self.unsupported_receipts.load(Ordering::SeqCst) {
-                    return HttpResponse::ok(json!({"code": -32601, "message": "method not found"}));
+                    return HttpResponse::ok(
+                        json!({"code": -32601, "message": "method not found"}),
+                    );
                 }
                 assert_eq!(request.params[1], false, "only transaction hashes are needed");
                 let number = usize::from_str_radix(
@@ -152,7 +154,9 @@ impl MockState {
             }
             "eth_getBlockReceipts" => {
                 if self.unsupported_receipts.load(Ordering::SeqCst) {
-                    return HttpResponse::ok(json!({"code": -32601, "message": "method not found"}));
+                    return HttpResponse::ok(
+                        json!({"code": -32601, "message": "method not found"}),
+                    );
                 }
                 let number = usize::from_str_radix(
                     request.params[0].as_str().unwrap().trim_start_matches("0x"),

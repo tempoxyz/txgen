@@ -94,8 +94,8 @@ fn parse_labels(value: &str) -> Result<BTreeMap<String, String>, String> {
             return Err(format!("invalid metrics label `{entry}`; key and value are required"));
         }
         if !key.chars().enumerate().all(|(index, character)| {
-            (index == 0 && (character.is_ascii_alphabetic() || character == '_')) ||
-                (index > 0 && (character.is_ascii_alphanumeric() || character == '_'))
+            (index == 0 && (character.is_ascii_alphabetic() || character == '_'))
+                || (index > 0 && (character.is_ascii_alphanumeric() || character == '_'))
         }) {
             return Err(format!("invalid metrics label key `{key}`"));
         }

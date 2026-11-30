@@ -100,8 +100,8 @@ impl RuntimeValue {
             serde_yaml::Value::Null => Ok(Self::Null),
             serde_yaml::Value::Bool(value) => Ok(Self::Bool(*value)),
             serde_yaml::Value::Number(value) => {
-                if let Some(value) = value.as_i64() &&
-                    value < 0
+                if let Some(value) = value.as_i64()
+                    && value < 0
                 {
                     return Ok(Self::Int(I256::try_from(value)?));
                 }
@@ -179,9 +179,9 @@ impl RuntimeValue {
             }
             DynSolValue::Bytes(value) => Ok(Self::Bytes(Bytes::copy_from_slice(value))),
             DynSolValue::String(value) => Ok(Self::String(value.clone())),
-            DynSolValue::Array(values) |
-            DynSolValue::FixedArray(values) |
-            DynSolValue::Tuple(values) => {
+            DynSolValue::Array(values)
+            | DynSolValue::FixedArray(values)
+            | DynSolValue::Tuple(values) => {
                 values.iter().map(Self::from_dyn_sol).collect::<Result<Vec<_>>>().map(Self::Array)
             }
             DynSolValue::CustomStruct { prop_names, tuple, .. } => {
@@ -290,8 +290,8 @@ pub fn eval_expression(
     expression: &serde_yaml::Value,
     context: &RuntimeContext,
 ) -> Result<RuntimeValue> {
-    if let serde_yaml::Value::Mapping(mapping) = expression &&
-        let Some((operator, operand)) = expression_entry(mapping)?
+    if let serde_yaml::Value::Mapping(mapping) = expression
+        && let Some((operator, operand)) = expression_entry(mapping)?
     {
         return match operator {
             "var" => {

@@ -347,8 +347,8 @@ async fn wait_for_confirmed_receipt(
         let Some(canonical) = canonical else {
             continue;
         };
-        if canonical.block_hash() != receipt.block_hash() ||
-            canonical.block_number() != receipt.block_number()
+        if canonical.block_hash() != receipt.block_hash()
+            || canonical.block_number() != receipt.block_number()
         {
             continue;
         }
@@ -590,8 +590,8 @@ pub(crate) async fn wait_for_log_observed(
             next_unscanned = start_block;
         }
 
-        if window.coverage_start > next_unscanned &&
-            let Some((canonical, canonical_decoded)) = find_first_canonical_log(
+        if window.coverage_start > next_unscanned
+            && let Some((canonical, canonical_decoded)) = find_first_canonical_log(
                 &observation.query_provider,
                 &matcher,
                 address,
@@ -600,8 +600,8 @@ pub(crate) async fn wait_for_log_observed(
                 window.coverage_start - 1,
                 max_range,
             )
-            .await? &&
-            let Some(result) = finalize_canonical_log(
+            .await?
+            && let Some(result) = finalize_canonical_log(
                 observation,
                 &mut window_sub,
                 chain,
@@ -617,9 +617,9 @@ pub(crate) async fn wait_for_log_observed(
         }
 
         for candidate in window.logs.iter() {
-            if candidate.removed ||
-                !window_sub.interest().matches(candidate) ||
-                transaction_hash
+            if candidate.removed
+                || !window_sub.interest().matches(candidate)
+                || transaction_hash
                     .is_some_and(|expected| candidate.transaction_hash != Some(expected))
             {
                 continue;
@@ -736,11 +736,11 @@ async fn finalize_canonical_log(
 }
 
 fn same_log_identity(left: &Log, right: &Log) -> bool {
-    left.block_hash == right.block_hash &&
-        left.block_number == right.block_number &&
-        left.transaction_hash == right.transaction_hash &&
-        left.transaction_index == right.transaction_index &&
-        left.log_index == right.log_index
+    left.block_hash == right.block_hash
+        && left.block_number == right.block_number
+        && left.transaction_hash == right.transaction_hash
+        && left.transaction_index == right.transaction_index
+        && left.log_index == right.log_index
 }
 
 pub(crate) fn bounded_range_end(start: u64, through: u64, max_range: u64) -> u64 {
@@ -773,8 +773,8 @@ async fn find_first_canonical_log(
             sort_logs(&mut logs);
 
             for log in logs {
-                if log.removed ||
-                    transaction_hash
+                if log.removed
+                    || transaction_hash
                         .is_some_and(|expected| log.transaction_hash != Some(expected))
                 {
                     continue;
@@ -888,8 +888,8 @@ fn complete_receipt_event_assignment(
             }
             visited_logs[log_index] = true;
             let previous_owner = log_owners[log_index];
-            if previous_owner.is_none() ||
-                augment_remaining(
+            if previous_owner.is_none()
+                || augment_remaining(
                     previous_owner.expect("checked above"),
                     candidates,
                     unavailable_logs,
@@ -1096,8 +1096,8 @@ impl EventMatcher {
         for parameter in &self.parameters {
             let value = if parameter.indexed { indexed.next() } else { body.next() }
                 .ok_or_else(|| eyre::eyre!("decoded event argument count mismatch"))?;
-            if let Some(expected) = self.expected.get(&parameter.name) &&
-                *expected != value
+            if let Some(expected) = self.expected.get(&parameter.name)
+                && *expected != value
             {
                 return Ok(None);
             }
@@ -1169,8 +1169,8 @@ pub(crate) fn resolve_event_filter_types(
                 name.clone(),
                 EventFilterType {
                     sol_type: parameter.sol_type.clone(),
-                    accepts_precomputed_hash: parameter.indexed &&
-                        indexed_value_is_hashed(&parameter.sol_type),
+                    accepts_precomputed_hash: parameter.indexed
+                        && indexed_value_is_hashed(&parameter.sol_type),
                 },
             )
         })
@@ -1191,12 +1191,12 @@ pub(crate) fn validate_constant_event_filter(
 fn indexed_value_is_hashed(sol_type: &DynSolType) -> bool {
     !matches!(
         sol_type,
-        DynSolType::Address |
-            DynSolType::Function |
-            DynSolType::Bool |
-            DynSolType::FixedBytes(_) |
-            DynSolType::Int(_) |
-            DynSolType::Uint(_)
+        DynSolType::Address
+            | DynSolType::Function
+            | DynSolType::Bool
+            | DynSolType::FixedBytes(_)
+            | DynSolType::Int(_)
+            | DynSolType::Uint(_)
     )
 }
 
@@ -1205,9 +1205,9 @@ fn indexed_value_preimage(value: &DynSolValue) -> Vec<u8> {
         match value {
             DynSolValue::String(value) => encode_bytes(value.as_bytes(), nested, output),
             DynSolValue::Bytes(value) => encode_bytes(value, nested, output),
-            DynSolValue::Array(values) |
-            DynSolValue::FixedArray(values) |
-            DynSolValue::Tuple(values) => {
+            DynSolValue::Array(values)
+            | DynSolValue::FixedArray(values)
+            | DynSolValue::Tuple(values) => {
                 for value in values {
                     encode(value, true, output);
                 }

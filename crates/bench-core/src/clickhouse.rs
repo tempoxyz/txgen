@@ -232,8 +232,8 @@ fn validate_identifier(kind: &str, value: &str) -> Result<()> {
     let mut characters = value.chars();
     if !characters
         .next()
-        .is_some_and(|character| character == '_' || character.is_ascii_alphabetic()) ||
-        !characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+        .is_some_and(|character| character == '_' || character.is_ascii_alphabetic())
+        || !characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
     {
         bail!(
             "ClickHouse {kind} must be an unquoted identifier containing only ASCII letters, digits, and underscores"
@@ -401,21 +401,21 @@ mod tests {
                     break;
                 }
                 req.extend_from_slice(&buf[..n]);
-                if header_end.is_none() &&
-                    let Some(pos) = req.windows(4).position(|w| w == sep)
+                if header_end.is_none()
+                    && let Some(pos) = req.windows(4).position(|w| w == sep)
                 {
                     header_end = Some(pos + 4);
                     let hdr = String::from_utf8_lossy(&req[..pos]);
                     for line in hdr.lines() {
-                        if let Some((k, v)) = line.split_once(':') &&
-                            k.eq_ignore_ascii_case("content-length")
+                        if let Some((k, v)) = line.split_once(':')
+                            && k.eq_ignore_ascii_case("content-length")
                         {
                             expected = v.trim().parse::<usize>().ok();
                         }
                     }
                 }
-                if let (Some(he), Some(cl)) = (header_end, expected) &&
-                    req.len() >= he + cl
+                if let (Some(he), Some(cl)) = (header_end, expected)
+                    && req.len() >= he + cl
                 {
                     break;
                 }

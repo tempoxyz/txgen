@@ -124,10 +124,10 @@ impl GenerateContext {
         if args.setup_state_out.is_some() && args.count != Some(0) {
             bail!("--setup-state-out requires --count 0; submit setup successfully before generating workload");
         }
-        if args.gas_weighted_mix &&
-            args.count != Some(0) &&
-            spec.setup.as_ref().is_some_and(|setup| !setup.steps.is_empty()) &&
-            args.setup_state_in.is_none()
+        if args.gas_weighted_mix
+            && args.count != Some(0)
+            && spec.setup.as_ref().is_some_and(|setup| !setup.steps.is_empty())
+            && args.setup_state_in.is_none()
         {
             bail!("gas-weighted generation requires confirmed setup via --setup-state-in");
         }
@@ -784,8 +784,8 @@ where
         tokio::task::spawn_blocking(move || generate_loop(&mut adapter, &mut ctx, output)).await?;
     if let Err(error) = result {
         // A duration-limited consumer may finish before this producer.
-        let closed = stdout &&
-            error.chain().any(|cause| {
+        let closed = stdout
+            && error.chain().any(|cause| {
                 cause
                     .downcast_ref::<std::io::Error>()
                     .is_some_and(|error| error.kind() == std::io::ErrorKind::BrokenPipe)
@@ -1810,9 +1810,9 @@ where
         }
         // A pass starts each interval and samples the mix a window at a time, starting the next
         // window as soon as the previous one returns.
-        if let Some(client) = &gas_client &&
-            gas_refresh.is_none() &&
-            (gas_refresh_cursor > 0 || last_gas_sample.elapsed() >= gas_sample_interval)
+        if let Some(client) = &gas_client
+            && gas_refresh.is_none()
+            && (gas_refresh_cursor > 0 || last_gas_sample.elapsed() >= gas_sample_interval)
         {
             if gas_refresh_cursor == 0 {
                 last_gas_sample = Instant::now();
@@ -2374,8 +2374,8 @@ const GAS_SAMPLE_VALID_FOR_SECS: u64 = 20;
 /// already have passed: move it to just ahead of the send time.
 fn refresh_expiry(calls: &mut [serde_json::Value], now: u64) {
     for call in calls {
-        if let Some(call) = call.as_object_mut() &&
-            call.contains_key("validBefore")
+        if let Some(call) = call.as_object_mut()
+            && call.contains_key("validBefore")
         {
             call.insert(
                 "validBefore".to_string(),

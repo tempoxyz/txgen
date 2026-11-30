@@ -114,10 +114,10 @@ impl StepError {
             // evaluation or coercion, so reports expose only fixed text.
             Expression => return Some("expression evaluation failed".to_string()),
             Abi => return Some("ABI operation failed".to_string()),
-            Rpc | Invoke | Materialization | Template | SubmissionAmbiguous |
-            SubmissionRejected => return None,
-            Timeout | MissingData | Context | Binding | Configuration | UnsafeParallelNonce |
-            NonceStateAmbiguous | NonceRecovery | RpcHashMismatch | RevertedReceipt => {}
+            Rpc | Invoke | Materialization | Template | SubmissionAmbiguous
+            | SubmissionRejected => return None,
+            Timeout | MissingData | Context | Binding | Configuration | UnsafeParallelNonce
+            | NonceStateAmbiguous | NonceRecovery | RpcHashMismatch | RevertedReceipt => {}
         }
         Some(bounded_detail(&self.diagnostic))
     }

@@ -40,8 +40,8 @@ const MAX_LABEL_LEN: usize = 48;
 
 /// Whether `label` matches [`LABEL_PATTERN`].
 pub fn is_valid_label(label: &str) -> bool {
-    (1..=MAX_LABEL_LEN).contains(&label.len()) &&
-        label.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._+:-".contains(&byte))
+    (1..=MAX_LABEL_LEN).contains(&label.len())
+        && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._+:-".contains(&byte))
 }
 
 /// Maximum length of a member key tracked while scanning a response.
@@ -224,9 +224,9 @@ impl CorpusOptions {
     /// when its position is the next one; shorter arrays are left alone rather
     /// than inventing the required parameters in between.
     fn rewrite(&self, method: CallMethod, params: &mut Vec<serde_json::Value>) {
-        if let Some(tag) = &self.block_tag &&
-            method.block_param_rewritable() &&
-            let Some(index) = method.block_param_index()
+        if let Some(tag) = &self.block_tag
+            && method.block_param_rewritable()
+            && let Some(index) = method.block_param_index()
         {
             if let Some(block) = params.get_mut(index) {
                 *block = serde_json::Value::String(tag.clone());
@@ -235,9 +235,9 @@ impl CorpusOptions {
             }
         }
 
-        if self.strip_fees &&
-            let Some(call) = method.call_object_index().and_then(|index| params.get_mut(index)) &&
-            let Some(call) = call.as_object_mut()
+        if self.strip_fees
+            && let Some(call) = method.call_object_index().and_then(|index| params.get_mut(index))
+            && let Some(call) = call.as_object_mut()
         {
             for field in FEE_FIELDS {
                 call.remove(field);
@@ -317,11 +317,11 @@ impl CallMethod {
     /// Parameter position of the call object, for call-shaped methods.
     pub const fn call_object_index(&self) -> Option<usize> {
         match self {
-            Self::EthCall |
-            Self::EthEstimateGas |
-            Self::EthCreateAccessList |
-            Self::DebugTraceCall |
-            Self::TraceCall => Some(0),
+            Self::EthCall
+            | Self::EthEstimateGas
+            | Self::EthCreateAccessList
+            | Self::DebugTraceCall
+            | Self::TraceCall => Some(0),
             _ => None,
         }
     }
@@ -329,14 +329,14 @@ impl CallMethod {
     /// Parameter position of the block parameter, when the method has one.
     pub const fn block_param_index(&self) -> Option<usize> {
         match self {
-            Self::EthCall |
-            Self::EthEstimateGas |
-            Self::EthCreateAccessList |
-            Self::DebugTraceCall => Some(1),
+            Self::EthCall
+            | Self::EthEstimateGas
+            | Self::EthCreateAccessList
+            | Self::DebugTraceCall => Some(1),
             Self::TraceCall => Some(2),
-            Self::DebugTraceBlockByNumber |
-            Self::TraceBlock |
-            Self::TraceReplayBlockTransactions => Some(0),
+            Self::DebugTraceBlockByNumber
+            | Self::TraceBlock
+            | Self::TraceReplayBlockTransactions => Some(0),
             _ => None,
         }
     }

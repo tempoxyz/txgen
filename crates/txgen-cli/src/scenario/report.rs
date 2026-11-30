@@ -380,8 +380,9 @@ impl ScenarioAccumulator {
 
         if self.sample_limit > 0 {
             let instance = outcome.instance;
-            if self.sampled_instances.len() < self.sample_limit ||
-                self.sampled_instances
+            if self.sampled_instances.len() < self.sample_limit
+                || self
+                    .sampled_instances
                     .last_key_value()
                     .is_some_and(|(largest, _)| instance < *largest)
             {
@@ -1239,9 +1240,9 @@ scenario:
             .causal_edges
             .iter()
             .find(|edge| {
-                edge.relation == "dependency" &&
-                    edge.source_step_id == "slow" &&
-                    edge.destination_step_id == "join"
+                edge.relation == "dependency"
+                    && edge.source_step_id == "slow"
+                    && edge.destination_step_id == "join"
             })
             .unwrap();
         assert_eq!(slow_to_join.observed_latency.p50_ms, 10.0);

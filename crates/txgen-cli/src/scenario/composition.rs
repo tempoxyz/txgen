@@ -238,16 +238,16 @@ impl ScenarioResolver {
         let document = parse_document(&content, &path.display().to_string(), base_dir.clone())?;
 
         if role == DocumentRole::Included {
-            if mapping_contains(&document.raw, "chains") ||
-                mapping_contains(&document.raw, SCENARIO_KEY)
+            if mapping_contains(&document.raw, "chains")
+                || mapping_contains(&document.raw, SCENARIO_KEY)
             {
                 bail!(
                     "included scenario file '{}' may contribute only `version`, `include`, and `fragments`; `chains` and `scenario` are root-only",
                     document.source_file
                 );
             }
-            if let Some(version) = document.document.version &&
-                version != 1
+            if let Some(version) = document.document.version
+                && version != 1
             {
                 bail!(
                     "included scenario file '{}' uses unsupported version {version}; expected version 1",
@@ -663,8 +663,8 @@ impl ScenarioResolver {
                 .and_then(|tail| tail.strip_prefix('.'));
             let visible = tail.is_some_and(|tail| {
                 outputs.iter().any(|output| {
-                    tail == output ||
-                        tail.strip_prefix(output).is_some_and(|tail| tail.starts_with('.'))
+                    tail == output
+                        || tail.strip_prefix(output).is_some_and(|tail| tail.starts_with('.'))
                 })
             });
             if !visible {
@@ -768,8 +768,8 @@ fn validate_fragment_scope(fragment: &LocatedFragment) -> Result<FragmentScope> 
                 })
                 .transpose()?
         };
-        if let Some((root, kind)) = root &&
-            let Some(previous) = roots.insert(root.clone(), format!("{kind} at {label}"))
+        if let Some((root, kind)) = root
+            && let Some(previous) = roots.insert(root.clone(), format!("{kind} at {label}"))
         {
             bail!(
                 "fragment '{}' in '{}' reuses local name '{}' for {} and {kind} at {label}",
@@ -915,9 +915,9 @@ fn transform_value(
 ) -> Result<serde_yaml::Value> {
     match value {
         serde_yaml::Value::Mapping(mapping) => {
-            if scope.fragment.is_some() &&
-                mapping.len() == 1 &&
-                mapping.contains_key(string_key("param"))
+            if scope.fragment.is_some()
+                && mapping.len() == 1
+                && mapping.contains_key(string_key("param"))
             {
                 let parameter = mapping
                     .get(string_key("param"))
@@ -934,8 +934,8 @@ fn transform_value(
                 });
             }
 
-            if mapping.len() == 1 &&
-                let Some(path) =
+            if mapping.len() == 1
+                && let Some(path) =
                     mapping.get(string_key("var")).and_then(serde_yaml::Value::as_str)
             {
                 let root = path.split('.').next().unwrap_or(path);
@@ -1133,8 +1133,8 @@ fn resolve_root_chain_paths(value: &mut serde_yaml::Value, base_dir: &Path) -> R
     let Some(chains) = chains.as_mapping_mut() else { return Ok(()) };
     for chain in chains.values_mut() {
         let Some(chain) = chain.as_mapping_mut() else { continue };
-        if let Some(workload) = chain.get_mut(string_key("workload")) &&
-            let Some(path) = workload.as_str()
+        if let Some(workload) = chain.get_mut(string_key("workload"))
+            && let Some(path) = workload.as_str()
         {
             let path = Path::new(path);
             if !path.as_os_str().is_empty() && path.is_relative() {
@@ -1146,8 +1146,8 @@ fn resolve_root_chain_paths(value: &mut serde_yaml::Value, base_dir: &Path) -> R
             .and_then(serde_yaml::Value::as_mapping_mut)
             .and_then(|auth| auth.get_mut(string_key("sender_header")))
             .and_then(serde_yaml::Value::as_mapping_mut)
-            .and_then(|header| header.get_mut(string_key("map"))) &&
-            let Some(path) = auth_map.as_str()
+            .and_then(|header| header.get_mut(string_key("map")))
+            && let Some(path) = auth_map.as_str()
         {
             let path = Path::new(path);
             if !path.as_os_str().is_empty() && path.is_relative() {

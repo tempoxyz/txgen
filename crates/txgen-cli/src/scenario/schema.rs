@@ -549,8 +549,8 @@ impl ScenarioSpec {
                 &format!("chain '{name}' observation"),
                 "poll_interval",
             )?;
-            if chain.observation.mode == ObservationMode::Subscription &&
-                chain.observation.websocket_url.is_none()
+            if chain.observation.mode == ObservationMode::Subscription
+                && chain.observation.websocket_url.is_none()
             {
                 bail!("chain '{name}' observation mode `subscription` requires `websocket_url`");
             }
@@ -764,9 +764,9 @@ impl ScenarioSpec {
                 );
             }
             if let Some((other, other_index)) = saves.iter().find(|(other, _)| {
-                other.as_str() != save &&
-                    (other.starts_with(&format!("{save}.")) ||
-                        save.starts_with(&format!("{other}.")))
+                other.as_str() != save
+                    && (other.starts_with(&format!("{save}."))
+                        || save.starts_with(&format!("{other}.")))
             }) {
                 bail!(
                     "save path '{}' at {} conflicts with save path '{other}' at {}",
@@ -796,8 +796,8 @@ impl ScenarioSpec {
         let Some(actual) = expression_static_type(expression, &available)? else {
             return Ok(());
         };
-        let compatible = (accepts_precomputed_hash && actual == StaticValueType::Bytes32) ||
-            static_type_can_coerce(actual, expected);
+        let compatible = (accepts_precomputed_hash && actual == StaticValueType::Bytes32)
+            || static_type_can_coerce(actual, expected);
         if !compatible {
             bail!(
                 "{} event filter '{filter_name}' expects ABI type '{expected}', but its runtime expression has type {actual:?}",
@@ -924,10 +924,10 @@ impl ScenarioSpec {
                             "{label} receipt-scoped `events` cannot be combined with `from_block`"
                         );
                     }
-                    if !wait.abi.is_empty() ||
-                        !wait.event.is_empty() ||
-                        wait.address.is_some() ||
-                        !wait.where_value.is_empty()
+                    if !wait.abi.is_empty()
+                        || !wait.event.is_empty()
+                        || wait.address.is_some()
+                        || !wait.where_value.is_empty()
                     {
                         bail!(
                             "{label} receipt-scoped `events` cannot be combined with top-level `abi`, `event`, `address`, or `where`"
@@ -1000,8 +1000,8 @@ impl ScenarioSpec {
                         &label,
                         "sender",
                     )?;
-                } else if (wait.from_block.is_none() || !wait.events.is_empty()) &&
-                    self.chains[chain].request_auth.is_some()
+                } else if (wait.from_block.is_none() || !wait.events.is_empty())
+                    && self.chains[chain].request_auth.is_some()
                 {
                     bail!(
                         "{label} requires `sender` for a transaction-hash-only wait when chain '{chain}' uses request_auth"
@@ -1230,8 +1230,8 @@ fn validate_account_path(root: &str, tail: Option<&str>) -> Result<()> {
 
 fn validate_saved_path(root: &str, kind: SavedKind, tail: Option<&str>) -> Result<()> {
     let Some(tail) = tail else { return Ok(()) };
-    if matches!(kind, SavedKind::Submit { receipt: false }) &&
-        (tail == "receipt" || tail.starts_with("receipt."))
+    if matches!(kind, SavedKind::Submit { receipt: false })
+        && (tail == "receipt" || tail.starts_with("receipt."))
     {
         bail!("saved submit result '{root}' has no receipt because the step does not await one");
     }
@@ -1429,16 +1429,16 @@ fn saved_field_type(kind: SavedKind, tail: &str) -> Option<StaticValueType> {
             "tx_hash" | "receipt.transaction_hash" | "receipt.tx_hash" | "receipt.block_hash" => {
                 Some(StaticValueType::Bytes32)
             }
-            "submitted_at" |
-            "acceptance_latency" |
-            "receipt.block_number" |
-            "receipt.transaction_index" |
-            "receipt.block_timestamp_ms" |
-            "receipt.gas_used" |
-            "receipt.first_observed_at" |
-            "receipt.observed_at" |
-            "receipt.confirmed_at" |
-            "receipt.confirmation_depth" => Some(StaticValueType::Uint),
+            "submitted_at"
+            | "acceptance_latency"
+            | "receipt.block_number"
+            | "receipt.transaction_index"
+            | "receipt.block_timestamp_ms"
+            | "receipt.gas_used"
+            | "receipt.first_observed_at"
+            | "receipt.observed_at"
+            | "receipt.confirmed_at"
+            | "receipt.confirmation_depth" => Some(StaticValueType::Uint),
             "receipt.status" => Some(StaticValueType::Bool),
             _ => None,
         },
@@ -1446,8 +1446,8 @@ fn saved_field_type(kind: SavedKind, tail: &str) -> Option<StaticValueType> {
             "" => Some(StaticValueType::Object),
             "chain" => Some(StaticValueType::String),
             "transaction_hash" | "tx_hash" | "block_hash" => Some(StaticValueType::Bytes32),
-            "block_number" | "transaction_index" | "block_timestamp_ms" | "gas_used" |
-            "first_observed_at" | "observed_at" | "confirmed_at" | "confirmation_depth" => {
+            "block_number" | "transaction_index" | "block_timestamp_ms" | "gas_used"
+            | "first_observed_at" | "observed_at" | "confirmed_at" | "confirmation_depth" => {
                 Some(StaticValueType::Uint)
             }
             "status" => Some(StaticValueType::Bool),
@@ -1457,8 +1457,8 @@ fn saved_field_type(kind: SavedKind, tail: &str) -> Option<StaticValueType> {
             "" => Some(StaticValueType::Object),
             "chain" => Some(StaticValueType::String),
             "transaction_hash" | "tx_hash" | "block_hash" => Some(StaticValueType::Bytes32),
-            "block_number" | "transaction_index" | "block_timestamp_ms" | "first_observed_at" |
-            "observed_at" | "confirmed_at" | "confirmation_depth" => Some(StaticValueType::Uint),
+            "block_number" | "transaction_index" | "block_timestamp_ms" | "first_observed_at"
+            | "observed_at" | "confirmed_at" | "confirmation_depth" => Some(StaticValueType::Uint),
             "events" if grouped => Some(StaticValueType::Object),
             "status" if grouped => Some(StaticValueType::Bool),
             "gas_used" if grouped => Some(StaticValueType::Uint),
