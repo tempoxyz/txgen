@@ -230,8 +230,8 @@ impl TempoAdapter {
         address: Address,
         nonce_key: U256,
     ) -> Result<u64> {
-        if !ctx.nonces.contains(&scheduling_key)
-            && let Some(nonce_rpc) = self.nonce_rpc.get()
+        if !ctx.nonces.contains(&scheduling_key) &&
+            let Some(nonce_rpc) = self.nonce_rpc.get()
         {
             if nonce_rpc.pending {
                 bail!(
@@ -337,10 +337,10 @@ impl TempoAdapter {
         auth: &TempoAuthDef,
         selected: &SelectedSigner,
     ) -> Result<EcdsaSigner> {
-        if auth.expiry.is_some()
-            || auth.limits.is_some()
-            || auth.allowed_calls.is_some()
-            || auth.witness.is_some()
+        if auth.expiry.is_some() ||
+            auth.limits.is_some() ||
+            auth.allowed_calls.is_some() ||
+            auth.witness.is_some()
         {
             bail!(
                 "`auth.mode: keychain` uses restrictions from its setup step; put expiry, limits, allowed_calls, and witness on the setup or use `key_authorization`"
@@ -422,8 +422,8 @@ impl NetworkAdapter for TempoAdapter {
         let scheduling_key = compute_scheduling_key(selected.address, nonce_mode, ctx);
         let nonce = if let Some(nonce) = &template.nonce {
             let nonce = ctx.resolve_value(nonce)?;
-            if !matches!(nonce_mode, TempoNonceMode::Expiring)
-                && self.nonce_rpc.get().is_some_and(|rpc| rpc.pending)
+            if !matches!(nonce_mode, TempoNonceMode::Expiring) &&
+                self.nonce_rpc.get().is_some_and(|rpc| rpc.pending)
             {
                 let expected = self.next_nonce_lazy(
                     ctx,
@@ -475,10 +475,10 @@ impl NetworkAdapter for TempoAdapter {
                 req.calls = resolve_calls(&template, ctx)?;
 
                 let is_expiring = matches!(nonce_mode, TempoNonceMode::Expiring);
-                let is_late_sign = ctx.defer_signing()
-                    && is_expiring
-                    && template.valid_for_secs.is_some()
-                    && template.auth.is_none();
+                let is_late_sign = ctx.defer_signing() &&
+                    is_expiring &&
+                    template.valid_for_secs.is_some() &&
+                    template.auth.is_none();
                 let valid_before = match nonce_mode {
                     TempoNonceMode::Protocol => resolve_lane_valid_before(&template)?,
                     TempoNonceMode::Parallel(nonce_key) => {
@@ -739,8 +739,8 @@ impl NetworkAdapter for TempoAdapter {
         signer: &EcdsaSigner,
     ) -> Result<serde_json::Value> {
         let mut request = tx_request.request.clone();
-        if request.inner.to.is_none()
-            && let Some(last_call) = request.calls.pop()
+        if request.inner.to.is_none() &&
+            let Some(last_call) = request.calls.pop()
         {
             request.inner.to = Some(last_call.to);
             request.inner.value = Some(last_call.value);
@@ -759,8 +759,8 @@ impl NetworkAdapter for TempoAdapter {
 }
 
 fn validate_tx_type_fields(template: &TempoTemplate) -> Result<()> {
-    if template.calls.is_some()
-        && (template.call.is_some() || template.to.is_some() || template.input.is_some())
+    if template.calls.is_some() &&
+        (template.call.is_some() || template.to.is_some() || template.input.is_some())
     {
         bail!("`calls` cannot be combined with `call`, `to`, or `input`");
     }
@@ -1006,8 +1006,8 @@ fn derive_inline_access_signer(
     };
     let offset = u32::try_from(offset)
         .map_err(|_| eyre::eyre!("inline key_authorization access-key counter exceeded u32"))?;
-    if let Some(len) = source.len
-        && offset >= len
+    if let Some(len) = source.len &&
+        offset >= len
     {
         bail!("inline access_key range exhausted after {len} key(s); increase `access_key.range`");
     }

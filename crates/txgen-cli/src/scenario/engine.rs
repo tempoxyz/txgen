@@ -1786,8 +1786,8 @@ where
             Ok(submission) => submission,
             Err(error) => {
                 let transaction_hash = error.tx_hash().or(prepared_hash);
-                if error.kind() == RpcSubmitFailureKind::Ambiguous
-                    && let Some(transaction_hash) = transaction_hash
+                if error.kind() == RpcSubmitFailureKind::Ambiguous &&
+                    let Some(transaction_hash) = transaction_hash
                 {
                     self.track_receipt_metrics(
                         instance,
@@ -1877,8 +1877,8 @@ where
                     if has_ordered_nonces {
                         self.submission_lanes.mark_ambiguous(&submission_lanes.keys);
                     }
-                    let classification = if error.kind() == RpcSubmitFailureKind::Rejected
-                        && lookup.as_ref().is_some_and(|result| {
+                    let classification = if error.kind() == RpcSubmitFailureKind::Rejected &&
+                        lookup.as_ref().is_some_and(|result| {
                             result.as_ref().is_ok_and(|transaction| !*transaction)
                         }) {
                         StepErrorKind::SubmissionRejected
@@ -1948,9 +1948,7 @@ where
                     return Err(error.with_milestones(vec![submit_milestone.clone()]));
                 }
                 Err(_) => {
-                    return Err(
-                        StepError::timeout().with_milestones(vec![submit_milestone.clone()])
-                    );
+                    return Err(StepError::timeout().with_milestones(vec![submit_milestone.clone()]));
                 }
             };
             let milestone = observation_milestone(
@@ -2469,8 +2467,8 @@ impl LeasePool {
             let reduced = instance % u64::try_from(len).unwrap_or(u64::MAX);
             usize::try_from(reduced).unwrap_or(0)
         });
-        base.wrapping_mul(self.slots_per_instance).wrapping_add(slot).wrapping_add(self.offset)
-            % len
+        base.wrapping_mul(self.slots_per_instance).wrapping_add(slot).wrapping_add(self.offset) %
+            len
     }
 
     async fn acquire_index(&self, index: usize) -> Result<OwnedSemaphorePermit, StepError> {
@@ -2582,8 +2580,8 @@ fn build_binding_runtimes(
             continue;
         };
         let addresses = pool_addresses[&account.pool].clone();
-        if let AccountSelection::Index(index) = account.select
-            && index >= addresses.len()
+        if let AccountSelection::Index(index) = account.select &&
+            index >= addresses.len()
         {
             bail!(
                 "account binding '{name}' selects index {index}, but pool '{}' has {} accounts",

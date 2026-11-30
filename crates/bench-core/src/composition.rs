@@ -103,9 +103,9 @@ pub fn block_composition(
         if receipt.gas_used.is_zero() {
             continue;
         }
-        if let Some(number) = receipt.block_number
-            && let Some(kinds) = per_block.get_mut(&number)
-            && seen.insert(receipt.tx_hash)
+        if let Some(number) = receipt.block_number &&
+            let Some(kinds) = per_block.get_mut(&number) &&
+            seen.insert(receipt.tx_hash)
         {
             let input = receipt.labels.get("input").cloned();
             kinds.entry(input.clone()).or_default().record(receipt)?;

@@ -266,8 +266,8 @@ impl Preparation {
                     "All validator pools drained; waiting for Finish checkpoints"
                 );
             }
-            if let Some(height) = target
-                && rows.iter().all(|r| r.finish >= height)
+            if let Some(height) = target &&
+                rows.iter().all(|r| r.finish >= height)
             {
                 return Ok(json!({"target_block": height, "validators": rows}));
             }
@@ -292,8 +292,8 @@ fn metric(text: &str, suffix: &str, label: Option<(&str, &str)>) -> Result<u64> 
     let values: Vec<_> = parse_prometheus_text(text, 0, 0)
         .into_iter()
         .filter(|s| {
-            (s.name == suffix || s.name.ends_with(&qualified_suffix))
-                && label.is_none_or(|(key, value)| s.labels.get(key).is_some_and(|v| v == value))
+            (s.name == suffix || s.name.ends_with(&qualified_suffix)) &&
+                label.is_none_or(|(key, value)| s.labels.get(key).is_some_and(|v| v == value))
         })
         .collect();
     ensure!(values.len() == 1, "expected exactly one {suffix} metric, got {}", values.len());

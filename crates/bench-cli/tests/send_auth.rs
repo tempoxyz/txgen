@@ -86,8 +86,8 @@ fn serve(mut stream: TcpStream, kind: ServerKind, requests: Arc<Mutex<Vec<Record
     stream.set_nonblocking(false).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let (headers, body) = read_request(&mut stream);
-    if let ServerKind::Readiness { stuck_proposer, stuck_finish } = kind
-        && body.is_empty()
+    if let ServerKind::Readiness { stuck_proposer, stuck_finish } = kind &&
+        body.is_empty()
     {
         let recorded = requests.lock().unwrap();
         let sent = recorded.iter().any(|r| r.method == "eth_sendRawTransaction");
@@ -564,8 +564,8 @@ fn readiness_requires_all_proposers_empty_pools_and_persisted_target() {
                     .as_str()
                     .unwrap()
                     .parse::<f64>()
-                    .unwrap()
-                    >= 4.0
+                    .unwrap() >=
+                    4.0
             );
             assert_eq!(
                 report["metadata"]["cooldown_secs"],
@@ -617,9 +617,9 @@ fn readiness_requires_all_proposers_empty_pools_and_persisted_target() {
             let last_measured_request = requests
                 .iter()
                 .filter(|r| {
-                    r.method == "eth_sendRawTransaction"
-                        && r.unix_ms >= send_start
-                        && measurement_end.is_none_or(|end| r.unix_ms < end)
+                    r.method == "eth_sendRawTransaction" &&
+                        r.unix_ms >= send_start &&
+                        measurement_end.is_none_or(|end| r.unix_ms < end)
                 })
                 .map(|r| r.unix_ms)
                 .max()
@@ -631,9 +631,9 @@ fn readiness_requires_all_proposers_empty_pools_and_persisted_target() {
             if expected_delay > 0 {
                 assert!(
                     requests.iter().any(|r| {
-                        r.method == "eth_sendRawTransaction"
-                            && r.unix_ms >= ramp_up_start
-                            && r.unix_ms < measurement_start
+                        r.method == "eth_sendRawTransaction" &&
+                            r.unix_ms >= ramp_up_start &&
+                            r.unix_ms < measurement_start
                     }),
                     "traffic must flow during ramp-up"
                 );
@@ -646,8 +646,8 @@ fn readiness_requires_all_proposers_empty_pools_and_persisted_target() {
                     .collect::<Vec<_>>();
                 assert!(!tail_requests.is_empty(), "traffic must continue after measurement");
                 assert!(
-                    tail_requests.iter().max().unwrap() - tail_requests.iter().min().unwrap()
-                        >= expected_delay.saturating_sub(150),
+                    tail_requests.iter().max().unwrap() - tail_requests.iter().min().unwrap() >=
+                        expected_delay.saturating_sub(150),
                     "post-measurement traffic must continue for the configured delay"
                 );
             } else {

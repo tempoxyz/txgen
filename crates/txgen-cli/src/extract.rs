@@ -326,8 +326,8 @@ fn resolve_corpus_config(args: &ExtractArgs) -> Result<CorpusConfig> {
 
     let tracers = resolve_tracers(&args.tracer)?;
     let tracer_config = parse_options_object("--tracer-config", args.tracer_config.as_deref())?;
-    if tracer_config.is_some()
-        && let Some(spec) = tracers.iter().find(|spec| spec.tracer.is_none())
+    if tracer_config.is_some() &&
+        let Some(spec) = tracers.iter().find(|spec| spec.tracer.is_none())
     {
         bail!(
             "--tracer-config cannot be combined with `--tracer {}`; the struct logger is configured through --trace-options",
@@ -723,8 +723,8 @@ fn selected_transactions(
 ) -> Vec<(usize, &FetchedTransaction)> {
     let mut selected: Vec<(usize, &FetchedTransaction)> =
         block.transactions.iter().enumerate().collect();
-    if let Some(limit) = top_gas
-        && limit < selected.len()
+    if let Some(limit) = top_gas &&
+        limit < selected.len()
     {
         selected.sort_by(|(index_a, a), (index_b, b)| {
             b.gas_limit.cmp(&a.gas_limit).then(index_a.cmp(index_b))

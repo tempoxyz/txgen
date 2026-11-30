@@ -131,8 +131,8 @@ async fn routes_sender_authenticated_requests_separately_from_queries() {
         let receipts = submission_requests
             .iter()
             .filter(|request| {
-                request.method == "eth_getTransactionReceipt"
-                    && request.transaction_hash == Some(*transaction_hash)
+                request.method == "eth_getTransactionReceipt" &&
+                    request.transaction_hash == Some(*transaction_hash)
             })
             .collect::<Vec<_>>();
         assert!(!receipts.is_empty(), "missing receipt request for {transaction_hash}");
@@ -294,9 +294,7 @@ async fn handle_rpc(
             };
             receipt_value(transaction_hash, sender, HEAD_BLOCK, true)
         }
-        _ => {
-            return rpc_error(id, -32601, &format!("unsupported {method} on {:?} RPC", state.role))
-        }
+        _ => return rpc_error(id, -32601, &format!("unsupported {method} on {:?} RPC", state.role)),
     };
 
     Json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))

@@ -234,8 +234,8 @@ async fn wait_for_settlement(provider: &RootProvider, timeout: Duration) -> Resu
         return Ok(());
     }
     let block = provider.get_block_number().await.wrap_err("failed to read block number")?;
-    while Instant::now() < deadline
-        && provider.get_block_number().await.wrap_err("failed to read block number")? <= block
+    while Instant::now() < deadline &&
+        provider.get_block_number().await.wrap_err("failed to read block number")? <= block
     {
         tokio::time::sleep(POLL_INTERVAL).await;
     }
