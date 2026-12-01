@@ -148,9 +148,9 @@ async fn fetch_parallel_lane_nonce<P: Provider<Ethereum>>(
 
 /// Collect constant 2D nonce lanes that can be prefetched before generation.
 ///
-/// Prefetch only makes sense for nonce keys that are already fixed in the spec.
-/// Generated keys (`uniform`, `choice`, etc.) are resolved per transaction and
-/// cannot be known ahead of time.
+/// Prefetch only makes sense for nonce keys that are already fixed in the spec:
+/// a literal key, or the literal keys of a `choice`. Other generated keys
+/// (`uniform`, etc.) are resolved per transaction and fetched on first use.
 fn collect_prefetchable_parallel_nonce_keys(
     spec: &txgen_core::WorkloadSpec,
     include_all_templates: bool,
@@ -188,21 +188,44 @@ fn collect_prefetchable_parallel_nonce_keys(
     nonce_keys
 }
 
+/// The most literal keys a `nonce_key` `choice` may hold and still be
+/// prefetched for every signer at startup; a longer choice is read lazily.
+const MAX_PREFETCHED_CHOICE_KEYS: usize = 16;
+
 fn collect_nonce_key_from_template_value(
     value: serde_yaml::Value,
     nonce_keys: &mut std::collections::HashSet<U256>,
 ) {
     use crate::TempoTemplate;
-    use txgen_core::GenValue;
+    use txgen_core::{GenValue, Generator};
 
-    if let Ok(template) = serde_yaml::from_value::<TempoTemplate>(value) &&
-        !template.expiring_nonce &&
-        let Some(GenValue::Literal(key)) = &template.nonce_key &&
-        !key.is_zero() &&
-        *key != TEMPO_EXPIRING_NONCE_KEY
-    {
-        nonce_keys.insert(*key);
+    let Ok(template) = serde_yaml::from_value::<TempoTemplate>(value) else { return };
+    if template.expiring_nonce {
+        return;
     }
+    // A literal key, or every literal key of a `choice`: either is a fixed set of lanes.
+    let keys = match &template.nonce_key {
+        Some(GenValue::Literal(key)) => vec![*key],
+        // A long choice stays lazy: prefetching crosses every signer of every
+        // pool with every key, so only a short list of lanes is worth reading
+        // up front.
+        Some(GenValue::Generator(Generator::Choice(options)))
+            if options.len() <= MAX_PREFETCHED_CHOICE_KEYS =>
+        {
+            options
+                .iter()
+                .filter_map(|option| {
+                    match serde_yaml::from_value::<GenValue<U256>>(option.clone()) {
+                        Ok(GenValue::Literal(key)) => Some(key),
+                        _ => None,
+                    }
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    nonce_keys
+        .extend(keys.into_iter().filter(|key| !key.is_zero() && *key != TEMPO_EXPIRING_NONCE_KEY));
 }
 
 /// Compute the storage slot for `nonces[address][nonce_key]` in the nonce
@@ -372,5 +395,62 @@ mix:
         let nonce_keys = collect_prefetchable_parallel_nonce_keys(&spec, false);
         assert_eq!(nonce_keys.len(), 1);
         assert!(nonce_keys.contains(&U256::from(42)));
+    }
+
+    #[test]
+    fn test_collect_prefetchable_parallel_nonce_keys_includes_choice_keys() {
+        let spec = WorkloadSpec::parse(
+            r#"
+chain_id: 1
+templates:
+  lanes:
+    type: tempo
+    from: { pool: users, select: random }
+    to: "0x0000000000000000000000000000000000000001"
+    gas_limit: 21000
+    nonce_key: { choice: [1, "2", 0, 3] }
+  generated:
+    type: tempo
+    from: { pool: users, select: random }
+    to: "0x0000000000000000000000000000000000000001"
+    gas_limit: 21000
+    nonce_key: { uniform: [100, 200] }
+mix:
+  - template: lanes
+    weight: 1
+  - template: generated
+    weight: 1
+"#,
+        )
+        .unwrap();
+
+        let nonce_keys = collect_prefetchable_parallel_nonce_keys(&spec, false);
+        let expected: std::collections::HashSet<U256> = [1, 2, 3].map(U256::from).into();
+        assert_eq!(nonce_keys, expected);
+    }
+
+    #[test]
+    fn test_collect_prefetchable_parallel_nonce_keys_skips_long_choice() {
+        let keys: Vec<String> =
+            (1..=MAX_PREFETCHED_CHOICE_KEYS as u64 + 1).map(|k| k.to_string()).collect();
+        let spec = WorkloadSpec::parse(&format!(
+            r#"
+chain_id: 1
+templates:
+  lanes:
+    type: tempo
+    from: {{ pool: users, select: random }}
+    to: "0x0000000000000000000000000000000000000001"
+    gas_limit: 21000
+    nonce_key: {{ choice: [{}] }}
+mix:
+  - template: lanes
+    weight: 1
+"#,
+            keys.join(", ")
+        ))
+        .unwrap();
+
+        assert!(collect_prefetchable_parallel_nonce_keys(&spec, false).is_empty());
     }
 }
