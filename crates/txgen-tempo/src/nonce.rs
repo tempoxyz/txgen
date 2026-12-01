@@ -188,6 +188,10 @@ fn collect_prefetchable_parallel_nonce_keys(
     nonce_keys
 }
 
+/// The most literal keys a `nonce_key` `choice` may hold and still be
+/// prefetched for every signer at startup; a longer choice is read lazily.
+const MAX_PREFETCHED_CHOICE_KEYS: usize = 16;
+
 fn collect_nonce_key_from_template_value(
     value: serde_yaml::Value,
     nonce_keys: &mut std::collections::HashSet<U256>,
@@ -202,13 +206,22 @@ fn collect_nonce_key_from_template_value(
     // A literal key, or every literal key of a `choice`: either is a fixed set of lanes.
     let keys = match &template.nonce_key {
         Some(GenValue::Literal(key)) => vec![*key],
-        Some(GenValue::Generator(Generator::Choice(options))) => options
-            .iter()
-            .filter_map(|option| match serde_yaml::from_value::<GenValue<U256>>(option.clone()) {
-                Ok(GenValue::Literal(key)) => Some(key),
-                _ => None,
-            })
-            .collect(),
+        // A long choice stays lazy: prefetching crosses every signer of every
+        // pool with every key, so only a short list of lanes is worth reading
+        // up front.
+        Some(GenValue::Generator(Generator::Choice(options)))
+            if options.len() <= MAX_PREFETCHED_CHOICE_KEYS =>
+        {
+            options
+                .iter()
+                .filter_map(|option| {
+                    match serde_yaml::from_value::<GenValue<U256>>(option.clone()) {
+                        Ok(GenValue::Literal(key)) => Some(key),
+                        _ => None,
+                    }
+                })
+                .collect()
+        }
         _ => Vec::new(),
     };
     nonce_keys
@@ -414,5 +427,30 @@ mix:
         let nonce_keys = collect_prefetchable_parallel_nonce_keys(&spec, false);
         let expected: std::collections::HashSet<U256> = [1, 2, 3].map(U256::from).into();
         assert_eq!(nonce_keys, expected);
+    }
+
+    #[test]
+    fn test_collect_prefetchable_parallel_nonce_keys_skips_long_choice() {
+        let keys: Vec<String> =
+            (1..=MAX_PREFETCHED_CHOICE_KEYS as u64 + 1).map(|k| k.to_string()).collect();
+        let spec = WorkloadSpec::parse(&format!(
+            r#"
+chain_id: 1
+templates:
+  lanes:
+    type: tempo
+    from: {{ pool: users, select: random }}
+    to: "0x0000000000000000000000000000000000000001"
+    gas_limit: 21000
+    nonce_key: {{ choice: [{}] }}
+mix:
+  - template: lanes
+    weight: 1
+"#,
+            keys.join(", ")
+        ))
+        .unwrap();
+
+        assert!(collect_prefetchable_parallel_nonce_keys(&spec, false).is_empty());
     }
 }
