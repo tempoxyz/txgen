@@ -16,7 +16,7 @@ pub use accounts::{
 };
 pub use nonce::{NonceReservation, NonceReservationKind, NonceTracker};
 pub use output::{GeneratedTx, LateSignSpec, NdjsonWriter, TxPhase};
-pub use plugin::{BuildContext, SelectedSigner};
+pub use plugin::{BuildContext, SelectedSigner, Shard};
 pub use scheduling_key::{dedup_scheduling_keys, SchedulingKey};
 pub use setup::setup_submission_order;
 pub use spec::{

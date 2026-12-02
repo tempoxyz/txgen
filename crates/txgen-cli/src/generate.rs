@@ -21,7 +21,7 @@ use std::{
 use txgen_core::{
     dedup_scheduling_keys, merge_yaml, AbiValuesDef, AccountManager, AddressPoolManager,
     ArtifactManager, BuildContext, EcdsaSigner, GeneratedTx, LateSignSpec, MixItem, NdjsonWriter,
-    NonceTracker, SchedulingKey, SequenceBinding, SetupStep, TxPhase, WorkloadSpec,
+    NonceTracker, SchedulingKey, SequenceBinding, SetupStep, Shard, TxPhase, WorkloadSpec,
 };
 
 const PROGRESS_LOG_INTERVAL: Duration = Duration::from_secs(5);
@@ -72,6 +72,19 @@ pub struct GenerateArgs {
     #[arg(long, visible_alias = "workers", default_value_t = 2)]
     pub signing_workers: usize,
 
+    /// Generate only shard I of N (0-based, such as 0/4), so N processes with the
+    /// same spec and seed produce one workload in parallel.
+    ///
+    /// One process prepares transactions on a single thread, which caps its rate
+    /// whatever --signing-workers is. Each shard signs only with its own slice of
+    /// every `select: random` account pool (so per-account nonces stay in one
+    /// process), uses its own RNG stream, and keeps expiring-nonce payloads unique
+    /// across shards. Recipients still come from the whole pool. Accounts chosen
+    /// with `select: {index}` are not split. Specs with setup steps need
+    /// --setup-state-in: run setup once, unsharded, first.
+    #[arg(long, value_parser = Shard::parse)]
+    pub shard: Option<Shard>,
+
     /// Emit deferred-signing envelopes instead of signed workload transactions.
     ///
     /// The output must be consumed by a sender configured with the matching
@@ -107,6 +120,7 @@ pub struct GenerateContext {
     rng: StdRng,
     limit: GenerationLimit,
     signing_workers: usize,
+    shard: Option<Shard>,
     defer_signing: bool,
     setup_state_in: Option<SetupState>,
     setup_state_out: Option<PathBuf>,
@@ -146,9 +160,24 @@ impl GenerateContext {
         let address_pools = AddressPoolManager::from_spec(&spec.address_pools)?;
         let artifacts = ArtifactManager::load(&spec.artifacts, base_path)?;
         let nonces = NonceTracker::new();
-        let rng = match args.seed {
-            Some(seed) => StdRng::seed_from_u64(seed),
-            None => StdRng::from_os_rng(),
+        let shard = args.shard.filter(|shard| shard.count() > 1);
+        if shard.is_some() {
+            if args.setup_state_out.is_some() {
+                bail!("--shard cannot save setup state; run setup once, unsharded, first");
+            }
+            if spec.setup.as_ref().is_some_and(|setup| !setup.steps.is_empty()) &&
+                setup_state_in.is_none()
+            {
+                bail!("--shard needs --setup-state-in for a spec with setup steps; run setup once, unsharded, first");
+            }
+        }
+        let rng = match (args.seed, shard) {
+            // Each shard draws its own stream; shard 0/1 keeps the unsharded sequence.
+            (Some(seed), Some(shard)) => StdRng::seed_from_u64(
+                seed ^ (shard.index() as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            ),
+            (Some(seed), None) => StdRng::seed_from_u64(seed),
+            (None, _) => StdRng::from_os_rng(),
         };
         let limit = GenerationLimit { count: args.count, duration: args.duration };
         Ok(Self {
@@ -160,6 +189,7 @@ impl GenerateContext {
             rng,
             limit,
             signing_workers: args.signing_workers,
+            shard,
             defer_signing: args.defer_signing,
             setup_state_in,
             setup_state_out: args.setup_state_out.clone(),
@@ -923,6 +953,10 @@ where
         &mut ctx.rng,
     );
     build_ctx.set_defer_signing(ctx.defer_signing);
+    if let Some(shard) = ctx.shard {
+        eprintln!("generating shard {}/{}", shard.index(), shard.count());
+        build_ctx.set_shard(shard);
+    }
 
     let mut writer = txgen_core::output::ndjson_writer(output.as_deref())?;
     let setup_bindings = if let Some(state) = &ctx.setup_state_in {
@@ -1621,8 +1655,13 @@ struct SigningResult {
     result: Result<GeneratedTx>,
 }
 
-struct SigningPool {
+/// Prepared transactions signed per worker job. One job per transaction kept every worker
+/// spinning between jobs (rayon idles hot) for little work each; a batch amortizes that.
+const SIGNING_BATCH: usize = 32;
+
+struct SigningPool<A: NetworkAdapter> {
     pool: ThreadPool,
+    batch: Vec<(u64, PreparedMaterializedTx<A>)>,
     result_tx: mpsc::Sender<SigningResult>,
     result_rx: mpsc::Receiver<SigningResult>,
     completed: BTreeMap<u64, GeneratedTx>,
@@ -1632,7 +1671,13 @@ struct SigningPool {
     max_in_flight: usize,
 }
 
-impl SigningPool {
+impl<A: NetworkAdapter + 'static> SigningPool<A>
+where
+    NetworkRequest<A>: Send + 'static,
+    <A::Network as Network>::UnsignedTx: SignableTransaction<alloy_primitives::Signature>,
+    <A::Network as Network>::TxEnvelope:
+        From<Signed<<A::Network as Network>::UnsignedTx>> + Encodable2718,
+{
     fn new(worker_count: usize) -> Result<Self> {
         let (result_tx, result_rx) = mpsc::channel();
         let pool = ThreadPoolBuilder::new()
@@ -1643,6 +1688,7 @@ impl SigningPool {
 
         Ok(Self {
             pool,
+            batch: Vec::with_capacity(SIGNING_BATCH),
             result_tx,
             result_rx,
             completed: BTreeMap::new(),
@@ -1653,32 +1699,44 @@ impl SigningPool {
         })
     }
 
-    fn submit<A: NetworkAdapter + 'static, W: Write>(
+    fn submit<W: Write>(
         &mut self,
         prepared: PreparedMaterializedTx<A>,
         writer: &mut NdjsonWriter<W>,
-    ) -> Result<()>
-    where
-        NetworkRequest<A>: Send + 'static,
-        <A::Network as Network>::UnsignedTx: SignableTransaction<alloy_primitives::Signature>,
-        <A::Network as Network>::TxEnvelope:
-            From<Signed<<A::Network as Network>::UnsignedTx>> + Encodable2718,
-    {
+    ) -> Result<()> {
         self.drain_available(writer)?;
         while self.in_flight >= self.max_in_flight {
+            // A queued batch may hold the next transaction to write: start it before blocking.
+            self.flush_batch();
             self.recv_one(writer)?;
         }
 
         let sequence = self.next_sequence;
         self.next_sequence += 1;
-        let result_tx = self.result_tx.clone();
-        self.pool.spawn_fifo(move || submit_signing_job::<A>(sequence, prepared, result_tx));
+        self.batch.push((sequence, prepared));
         self.in_flight += 1;
+        if self.batch.len() >= SIGNING_BATCH {
+            self.flush_batch();
+        }
 
         Ok(())
     }
 
+    fn flush_batch(&mut self) {
+        if self.batch.is_empty() {
+            return;
+        }
+        let batch = std::mem::replace(&mut self.batch, Vec::with_capacity(SIGNING_BATCH));
+        let result_tx = self.result_tx.clone();
+        self.pool.spawn_fifo(move || {
+            for (sequence, prepared) in batch {
+                submit_signing_job::<A>(sequence, prepared, result_tx.clone());
+            }
+        });
+    }
+
     fn finish<W: Write>(&mut self, writer: &mut NdjsonWriter<W>) -> Result<()> {
+        self.flush_batch();
         while self.in_flight > 0 {
             self.recv_one(writer)?;
         }

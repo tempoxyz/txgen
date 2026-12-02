@@ -1,5 +1,5 @@
 use alloy_primitives::{Address, TxKind};
-use eyre::{ensure, Result};
+use eyre::{bail, ensure, Result};
 use rand::{rngs::StdRng, Rng};
 use std::sync::OnceLock;
 
@@ -16,6 +16,67 @@ pub struct SelectedSigner {
     pub pool: String,
     /// Index within the pool.
     pub index: usize,
+}
+
+/// One process's share of a workload that N generator processes produce in parallel.
+///
+/// Shard `I/N` signs only with its own contiguous slice of each account pool
+/// selected with `select: random`, so sender nonces never cross processes, and
+/// interleaves its consume-once uniqueness counters (`c * N + I`), so no two
+/// shards emit the same expiring-nonce payload. Recipients and other values
+/// still draw from the whole pool, so the combined mix matches one process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shard {
+    index: usize,
+    count: usize,
+}
+
+impl Shard {
+    /// Shard `index` (0-based) of `count`.
+    pub fn new(index: usize, count: usize) -> Result<Self> {
+        ensure!(count > 0, "shard count must be at least 1");
+        ensure!(index < count, "shard index {index} must be less than the shard count {count}");
+        Ok(Self { index, count })
+    }
+
+    /// Parse `I/N`, such as `0/4`.
+    pub fn parse(value: &str) -> Result<Self> {
+        let Some((index, count)) = value.split_once('/') else {
+            bail!("shard must be I/N, such as 0/4 (got '{value}')");
+        };
+        let index =
+            index.trim().parse().map_err(|_| eyre::eyre!("invalid shard index in '{value}'"))?;
+        let count =
+            count.trim().parse().map_err(|_| eyre::eyre!("invalid shard count in '{value}'"))?;
+        Self::new(index, count)
+    }
+
+    /// 0-based shard index.
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    /// Number of shards.
+    pub const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// This shard's contiguous slice of `0..len`.
+    pub fn slice(&self, len: usize) -> std::ops::Range<usize> {
+        let bound = |shard: usize| {
+            usize::try_from(len as u128 * shard as u128 / self.count as u128)
+                .expect("slice bound fits in usize")
+        };
+        bound(self.index)..bound(self.index + 1)
+    }
+
+    /// Map a shard-local consume-once value to one no other shard produces.
+    pub fn interleave(&self, local: u64) -> u64 {
+        local
+            .checked_mul(self.count as u64)
+            .and_then(|value| value.checked_add(self.index as u64))
+            .expect("sharded uniqueness counter overflowed u64")
+    }
 }
 
 /// Context passed to plugins during transaction generation.
@@ -43,6 +104,7 @@ pub struct BuildContext<'a> {
     unique_nonce_hint: Option<u64>,
     dense_unique_nonce_hint: Option<u64>,
     defer_signing: bool,
+    shard: Option<Shard>,
 
     /// Random number generator.
     pub rng: &'a mut StdRng,
@@ -96,7 +158,18 @@ impl<'a> BuildContext<'a> {
             unique_nonce_hint: None,
             dense_unique_nonce_hint: None,
             defer_signing: false,
+            shard: None,
         }
+    }
+
+    /// Generate only `shard`'s share: see [`Shard`]. A single shard (`0/1`) changes nothing.
+    pub fn set_shard(&mut self, shard: Shard) {
+        self.shard = (shard.count() > 1).then_some(shard);
+    }
+
+    /// The shard this context generates, when the workload is split across processes.
+    pub const fn shard(&self) -> Option<Shard> {
+        self.shard
     }
 
     /// Select deferred signing for adapters that support it.
@@ -152,7 +225,8 @@ impl<'a> BuildContext<'a> {
     /// transactions but still requires every signed payload to differ. The
     /// value is never rewound or reused after it has been handed out.
     pub fn next_unique_nonce(&mut self, key: [u8; 20]) -> u64 {
-        let nonce = self.nonces.next(key);
+        let local = self.nonces.next(key);
+        let nonce = self.shard.map_or(local, |shard| shard.interleave(local));
         self.nonce_reservations.push(NonceReservation {
             key,
             nonce,
@@ -210,7 +284,19 @@ impl<'a> BuildContext<'a> {
             SelectMode::Random => {
                 let len = self.accounts.get_pool(&from.pool)?.len();
                 ensure!(len > 0, "account pool '{}' is empty", from.pool);
-                self.rng.random_range(0..len)
+                match self.shard {
+                    Some(shard) => {
+                        let slice = shard.slice(len);
+                        ensure!(
+                            !slice.is_empty(),
+                            "account pool '{}' has {len} account(s), fewer than the {} shards",
+                            from.pool,
+                            shard.count(),
+                        );
+                        self.rng.random_range(slice)
+                    }
+                    None => self.rng.random_range(0..len),
+                }
             }
             SelectMode::Index(idx) => idx,
         };
@@ -299,5 +385,61 @@ mod tests {
         let selected = ctx.select_signer(&account_ref).unwrap();
         assert_eq!(selected.pool, "default");
         assert!(selected.index < 3);
+    }
+
+    #[test]
+    fn test_shard_parse_and_slices_cover_pool() {
+        assert_eq!(Shard::parse("2/4").unwrap(), Shard::new(2, 4).unwrap());
+        assert!(Shard::parse("4/4").is_err());
+        assert!(Shard::parse("0/0").is_err());
+        assert!(Shard::parse("1").is_err());
+        let slices: Vec<_> = (0..3).map(|i| Shard::new(i, 3).unwrap().slice(1000)).collect();
+        assert_eq!(slices, vec![0..333, 333..666, 666..1000]);
+    }
+
+    #[test]
+    fn test_sharded_signers_and_unique_nonces_are_disjoint() {
+        let pool_def = AccountPoolDef {
+            mnemonic: "test test test test test test test test test test test junk".into(),
+            index: None,
+            range: Some([0, 8]),
+        };
+        let accounts =
+            AccountManager::from_spec(&HashMap::from([("default".to_string(), pool_def)])).unwrap();
+        let gas = GasConfig::default();
+        let artifacts = ArtifactManager::empty();
+        let account_ref = AccountRef { pool: "default".into(), select: SelectMode::Random };
+        let mut seen_nonces = std::collections::HashSet::new();
+        for index in 0..4 {
+            let shard = Shard::new(index, 4).unwrap();
+            let mut nonces = NonceTracker::new();
+            let mut rng = StdRng::seed_from_u64(42);
+            let mut ctx = BuildContext::new(1, &gas, &accounts, &artifacts, &mut nonces, &mut rng);
+            ctx.set_shard(shard);
+            for _ in 0..64 {
+                let selected = ctx.select_signer(&account_ref).unwrap();
+                assert!(shard.slice(8).contains(&selected.index));
+                assert!(seen_nonces.insert(ctx.next_unique_nonce([7; 20])));
+            }
+        }
+    }
+
+    #[test]
+    fn test_shard_rejects_pool_smaller_than_shard_count() {
+        let pool_def = AccountPoolDef {
+            mnemonic: "test test test test test test test test test test test junk".into(),
+            index: None,
+            range: Some([0, 2]),
+        };
+        let accounts =
+            AccountManager::from_spec(&HashMap::from([("default".to_string(), pool_def)])).unwrap();
+        let gas = GasConfig::default();
+        let artifacts = ArtifactManager::empty();
+        let mut nonces = NonceTracker::new();
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut ctx = BuildContext::new(1, &gas, &accounts, &artifacts, &mut nonces, &mut rng);
+        ctx.set_shard(Shard::new(0, 3).unwrap());
+        let account_ref = AccountRef { pool: "default".into(), select: SelectMode::Random };
+        assert!(ctx.select_signer(&account_ref).is_err());
     }
 }
