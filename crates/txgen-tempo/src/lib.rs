@@ -1,4 +1,5 @@
 pub mod auth_token_map;
+pub mod configurable;
 pub mod fund;
 mod late_sign;
 mod nonce;
@@ -83,6 +84,8 @@ pub struct TempoAdapter {
     nonce_rpc: OnceLock<NonceRpc>,
     /// Keychain setup state keyed by setup step id.
     keychain_setups: HashMap<String, TempoKeychainSetup>,
+    /// Derived configurable account senders.
+    configurable_senders: configurable::ConfigurableSenders,
 }
 
 struct NonceRpc {
@@ -103,6 +106,8 @@ pub enum TempoSignContext {
     Standard,
     /// Sign the request with an authorized access key on behalf of `user_address`.
     Keychain { user_address: Address, access_signer: EcdsaSigner },
+    /// Sign the request with both owners of a configurable account.
+    Configurable(std::sync::Arc<configurable::ConfigurableSender>),
     /// Apply signatures that depend on the fully built request before its
     /// primary account or keychain signature.
     Deferred {
@@ -144,6 +149,14 @@ impl RequestSignContext<TempoNetwork> for TempoSignContext {
                 request,
                 access_signer,
                 user_address,
+                key,
+                inclusion_keys,
+            ),
+            Self::Configurable(sender) => configurable::sign_configurable_request(
+                name,
+                phase,
+                request,
+                &sender,
                 key,
                 inclusion_keys,
             ),
@@ -327,9 +340,27 @@ impl TempoAdapter {
                 *sign_context =
                     TempoSignContext::Keychain { user_address: selected.address, access_signer };
             }
+            TempoAuthMode::Configurable => {
+                let sender = self.configurable_sender(auth, selected, ctx)?;
+                *sign_context = TempoSignContext::Configurable(sender);
+            }
         }
 
         Ok(())
+    }
+
+    fn configurable_sender(
+        &self,
+        auth: &TempoAuthDef,
+        selected: &SelectedSigner,
+        ctx: &BuildContext<'_>,
+    ) -> Result<std::sync::Arc<configurable::ConfigurableSender>> {
+        let kind = auth
+            .second_owner
+            .or_else(configurable::SecondOwnerKind::from_env)
+            .ok_or_else(|| eyre::eyre!("configurable auth needs `second_owner` or TXGEN_CONFIGURABLE_SECOND_OWNER"))?;
+        let primary = ctx.accounts.get_by_index(&selected.pool, selected.index)?;
+        Ok(self.configurable_senders.get(kind, primary))
     }
 
     fn resolve_setup_access_signer(
@@ -416,6 +447,13 @@ impl NetworkAdapter for TempoAdapter {
         ctx: &mut BuildContext<'_>,
     ) -> Result<TxRequest<TempoTransactionRequest, TempoSignContext>> {
         let selected = ctx.select_signer(&template.from)?;
+        // A configurable account sends from its own address: nonces and scheduling follow it.
+        let sender_address = match &template.auth {
+            Some(auth) if auth.mode == TempoAuthMode::Configurable => {
+                self.configurable_sender(auth, &selected, ctx)?.account
+            }
+            _ => selected.address,
+        };
         let is_tempo = template.tx_type == TempoTxType::Tempo;
         validate_tx_type_fields(&template)?;
         let nonce_mode = resolve_nonce_mode(&template, is_tempo, ctx)?;
@@ -427,7 +465,7 @@ impl NetworkAdapter for TempoAdapter {
                 template.tx_type
             );
         }
-        let scheduling_key = compute_scheduling_key(selected.address, nonce_mode, ctx);
+        let scheduling_key = compute_scheduling_key(sender_address, nonce_mode, ctx);
         let nonce = if let Some(nonce) = &template.nonce {
             let nonce = ctx.resolve_value(nonce)?;
             if !matches!(nonce_mode, TempoNonceMode::Expiring) &&
@@ -436,7 +474,7 @@ impl NetworkAdapter for TempoAdapter {
                 let expected = self.next_nonce_lazy(
                     ctx,
                     scheduling_key,
-                    selected.address,
+                    sender_address,
                     match nonce_mode {
                         TempoNonceMode::Protocol => U256::ZERO,
                         TempoNonceMode::Parallel(nonce_key) => nonce_key,
@@ -454,10 +492,10 @@ impl NetworkAdapter for TempoAdapter {
             match nonce_mode {
                 TempoNonceMode::Expiring => 0,
                 TempoNonceMode::Protocol => {
-                    self.next_nonce_lazy(ctx, scheduling_key, selected.address, U256::ZERO)?
+                    self.next_nonce_lazy(ctx, scheduling_key, sender_address, U256::ZERO)?
                 }
                 TempoNonceMode::Parallel(nonce_key) => {
-                    self.next_nonce_lazy(ctx, scheduling_key, selected.address, nonce_key)?
+                    self.next_nonce_lazy(ctx, scheduling_key, sender_address, nonce_key)?
                 }
             }
         };

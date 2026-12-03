@@ -93,12 +93,33 @@ pub async fn run_fund(args: FundArgs) -> Result<()> {
         .wrap_err_with(|| format!("failed to load spec: {}", args.spec.display()))?;
     let accounts = AccountManager::from_spec(&spec.accounts)?;
     // Pools may share accounts; fund each address once.
-    let addresses: Vec<Address> = accounts
-        .all_addresses()
-        .flat_map(|(_, addrs)| addrs)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let mut addresses: BTreeSet<Address> =
+        accounts.all_addresses().flat_map(|(_, addrs)| addrs).collect();
+    // Configurable account senders hold their own balances: fund them as well.
+    if let Some(kind) = crate::configurable::SecondOwnerKind::from_env() {
+        let pool = std::env::var("TXGEN_CONFIGURABLE_POOL").unwrap_or_else(|_| "users".into());
+        let signers: Vec<_> = accounts.get_pool(&pool)?.to_vec();
+        let derived: Vec<Address> = std::thread::scope(|scope| {
+            let chunk = signers.len().div_ceil(std::thread::available_parallelism().map_or(1, |n| n.get())).max(1);
+            signers
+                .chunks(chunk)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|signer| crate::configurable::ConfigurableSender::derive(kind, signer).account)
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .flat_map(|handle| handle.join().unwrap())
+                .collect()
+        });
+        eprintln!("fund: adding {} configurable account(s) ({kind:?})", derived.len());
+        addresses.extend(derived);
+    }
+    let addresses: Vec<Address> = addresses.into_iter().collect();
     if addresses.is_empty() {
         bail!("spec has no accounts to fund: {}", args.spec.display());
     }

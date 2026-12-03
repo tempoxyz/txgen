@@ -50,6 +50,7 @@ eyre.workspace = true
 hex.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "sync", "time"] }
 zeroize.workspace = true
+slhdsa = { git = "https://github.com/danrobinson/rust-pq", rev = "ebe4aef4789e23ea22d8b6973c1e678a6778929d", features = ["platform-sha2"] }
 
 [dev-dependencies]
 alloy-transport = "2"

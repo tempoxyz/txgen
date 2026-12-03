@@ -158,6 +158,10 @@ pub struct TempoAuthDef {
     /// Optional TIP-1053 witness for inline key_authorization.
     #[serde(default)]
     pub witness: Option<GenValue<B256>>,
+
+    /// Second owner of a `configurable` sender. Defaults to `TXGEN_CONFIGURABLE_SECOND_OWNER`.
+    #[serde(default)]
+    pub second_owner: Option<crate::configurable::SecondOwnerKind>,
 }
 
 /// Supported Tempo account-keychain auth modes.
@@ -168,6 +172,9 @@ pub enum TempoAuthMode {
     Keychain,
     /// Attach an inline key_authorization and sign with the authorized access key.
     KeyAuthorization,
+    /// Send from a 2-of-2 configurable account owned by the selected signer and a derived
+    /// second owner (`second_owner`), with both owners approving every transaction.
+    Configurable,
 }
 
 /// Supported generated access-key signature types.
