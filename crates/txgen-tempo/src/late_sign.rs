@@ -197,24 +197,6 @@ fn encode(tx: &[u8], signature: &[u8]) -> Bytes {
     out.into()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn padding_is_exact_deterministic_and_preserves_the_inner_signature() {
-        let raw = encode(&[0xc0, 0x80], &[0xab; SECP256K1_BYTES]);
-        let padded = pad_signature(&raw).unwrap();
-        let (body, sig) = split_signature(&padded, PADDED_SIGNATURE_BYTES).unwrap();
-        assert_eq!(body, [0xc0, 0x80]);
-        assert_eq!(sig[0], PADDED_SIGNATURE_TYPE);
-        assert_eq!(sig.len(), 7168);
-        assert_eq!(unpad_signature(&padded), Some(raw.clone()));
-        assert_eq!(pad_signature(&raw).unwrap(), padded);
-        assert!(unpad_signature(&raw).is_none());
-    }
-}
-
 pub(crate) fn validate_valid_for_secs(valid_for_secs: u64) -> Result<()> {
     if valid_for_secs == 0 || valid_for_secs > TEMPO_EXPIRING_NONCE_MAX_EXPIRY_SECS {
         bail!(
@@ -234,4 +216,22 @@ pub(crate) fn valid_before_from_now(valid_for_secs: u64) -> Result<NonZeroU64> {
         .checked_add(valid_for_secs)
         .and_then(NonZeroU64::new)
         .ok_or_else(|| eyre::eyre!("Tempo expiring `valid_before` overflowed Unix time"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padding_is_exact_deterministic_and_preserves_the_inner_signature() {
+        let raw = encode(&[0xc0, 0x80], &[0xab; SECP256K1_BYTES]);
+        let padded = pad_signature(&raw).unwrap();
+        let (body, sig) = split_signature(&padded, PADDED_SIGNATURE_BYTES).unwrap();
+        assert_eq!(body, [0xc0, 0x80]);
+        assert_eq!(sig[0], PADDED_SIGNATURE_TYPE);
+        assert_eq!(sig.len(), 7168);
+        assert_eq!(unpad_signature(&padded), Some(raw.clone()));
+        assert_eq!(pad_signature(&raw).unwrap(), padded);
+        assert!(unpad_signature(&raw).is_none());
+    }
 }
