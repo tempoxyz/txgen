@@ -6516,6 +6516,7 @@ dependencies = [
  "alloy-network",
  "alloy-primitives",
  "alloy-provider",
+ "alloy-rlp",
  "alloy-signer",
  "alloy-transport",
  "axum",
