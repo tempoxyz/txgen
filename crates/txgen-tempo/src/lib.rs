@@ -207,7 +207,7 @@ impl TempoAdapter {
         Self::default()
     }
 
-    /// Generate 7 KiB signature envelopes for the isolated TIP-20 benchmark.
+    /// Generate 1 KiB signature envelopes for the isolated TIP-20 benchmark.
     pub fn with_benchmark_padded_signatures(mut self, enabled: bool) -> Self {
         self.padded_signatures = enabled;
         self

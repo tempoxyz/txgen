@@ -27,7 +27,7 @@ const TEMPO_EXPIRING_NONCE_MAX_EXPIRY_SECS: u64 = 30;
 
 // Keep these wire constants in sync with Tempo's benchmark envelope.
 const PADDED_SIGNATURE_TYPE: u8 = 0xff;
-const PADDED_SIGNATURE_BYTES: usize = 7 * 1024;
+const PADDED_SIGNATURE_BYTES: usize = 1024;
 const SECP256K1_BYTES: usize = 65;
 const TEMPO_TX_TYPE: u8 = 0x76;
 pub(crate) const PADDED_BENCHMARK_CHAIN_ID: u64 = 42429;
@@ -229,7 +229,7 @@ mod tests {
         let (body, sig) = split_signature(&padded, PADDED_SIGNATURE_BYTES).unwrap();
         assert_eq!(body, [0xc0, 0x80]);
         assert_eq!(sig[0], PADDED_SIGNATURE_TYPE);
-        assert_eq!(sig.len(), 7168);
+        assert_eq!(sig.len(), 1024);
         assert_eq!(unpad_signature(&padded), Some(raw.clone()));
         assert_eq!(pad_signature(&raw).unwrap(), padded);
         assert!(unpad_signature(&raw).is_none());
