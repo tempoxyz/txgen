@@ -173,8 +173,16 @@ pub struct SendArgs {
     ///
     /// Controls parallelism independently of --tps. Limits how many
     /// connections are open at once to avoid overwhelming the RPC endpoint.
-    #[arg(long, default_value = "100")]
+    #[arg(long, default_value = "100", env = "BENCH_MAX_CONCURRENT")]
     pub max_concurrent: usize,
+
+    /// eth_sendRawTransaction calls per HTTP request (a JSON-RPC batch; 1 = one call each).
+    ///
+    /// Submissions queued for an endpoint at once share one request, up to this
+    /// many; each keeps its own permit, deadline and result. Needs --max-concurrent
+    /// above the batch size to fill batches.
+    #[arg(long, default_value = "1", env = "BENCH_RPC_BATCH")]
+    pub rpc_batch: usize,
 
     /// Maximum submitted transactions awaiting inclusion (defaults to --tps; 0 disables).
     ///

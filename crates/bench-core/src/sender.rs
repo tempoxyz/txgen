@@ -1583,6 +1583,9 @@ async fn send_raw_transaction(
     headers: HeaderMap,
 ) -> alloy_transport::TransportResult<TxHash> {
     let encoded = format!("0x{}", hex::encode(raw));
+    if headers.is_empty() && crate::rpc_batch::rpc_batch() > 1 {
+        return crate::rpc_batch::send(&endpoint.identity, &endpoint.provider, encoded).await;
+    }
     endpoint
         .provider()
         .client()

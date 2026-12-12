@@ -20,6 +20,7 @@ pub mod receipt_clickhouse;
 pub mod receipt_metrics;
 pub mod receipt_tracker;
 pub mod reporter;
+pub mod rpc_batch;
 pub mod sample;
 pub mod scraper;
 pub mod sender;
