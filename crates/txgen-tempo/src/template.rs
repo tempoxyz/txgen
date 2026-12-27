@@ -112,10 +112,11 @@ pub struct TempoTemplate {
     #[serde(default)]
     pub valid_before: Option<u64>,
 
-    /// Relative expiry window in seconds for standard and sponsored transactions.
-    /// With `--defer-signing`, these resolve it immediately before submission.
-    ///
-    /// Only used with `expiring_nonce: true`.
+    /// Relative expiry window in seconds (1-300) for standard and sponsored
+    /// transactions: `valid_before` is set this far from now. On expiring
+    /// nonces with `--defer-signing` it resolves immediately before
+    /// submission; on protocol and 2D nonces, when txgen builds the transaction.
+    /// Pre-T11 networks reject an expiring window over 30s.
     #[serde(default)]
     pub valid_for_secs: Option<u64>,
 

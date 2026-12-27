@@ -2171,7 +2171,7 @@ templates:
 - `valid_before`: an absolute Unix timestamp in seconds
 - `valid_for_secs`: a relative TTL in seconds for standard/sponsored transactions, resolved immediately before submission
 
-`valid_for_secs` must be `<= 30`, matching Tempo's expiring nonce validity window.
+`valid_for_secs` must be 1 to 300: Tempo's expiring nonce validity window from T11 (`expiring_nonce_max_expiry_secs`; 30 s before T11, so keep expiring templates at `<= 30` there). On protocol and 2D nonces (`nonce_key`), `valid_for_secs` sets `valid_before` that far from when txgen builds the transaction.
 
 For Tempo T12+ (TIP-1106), set `nonce: { uniform: [0, 18446744073709551615] }` to draw a `uint64` nonce discriminator from the seeded RNG. The `nonce` field supports literals and the existing numeric generators, including `uniform` and `choice`. Supplying it for an expiring transaction leaves both fee fields and the configured validity bounds unchanged, avoiding the fee bump described below; the caller is responsible for choosing distinct payloads. The discriminator is preserved through deferred and sponsored signing. Omit `nonce` when targeting earlier hardforks to retain the zero-nonce/fee-bump behavior. For protocol and 2D nonces, online scenarios still require the resolved value to match the lane's pending nonce.
 

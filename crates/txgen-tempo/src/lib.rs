@@ -419,14 +419,6 @@ impl NetworkAdapter for TempoAdapter {
         let is_tempo = template.tx_type == TempoTxType::Tempo;
         validate_tx_type_fields(&template)?;
         let nonce_mode = resolve_nonce_mode(&template, is_tempo, ctx)?;
-        if !matches!(nonce_mode, TempoNonceMode::Expiring) &&
-            let Some(valid_for_secs) = template.valid_for_secs
-        {
-            bail!(
-                "`valid_for_secs` is only supported for expiring Tempo transactions (got {valid_for_secs}s on {:?})",
-                template.tx_type
-            );
-        }
         let scheduling_key = compute_scheduling_key(selected.address, nonce_mode, ctx);
         let nonce = if let Some(nonce) = &template.nonce {
             let nonce = ctx.resolve_value(nonce)?;
@@ -488,10 +480,10 @@ impl NetworkAdapter for TempoAdapter {
                     template.valid_for_secs.is_some() &&
                     template.auth.is_none();
                 let valid_before = match nonce_mode {
-                    TempoNonceMode::Protocol => template.valid_before,
+                    TempoNonceMode::Protocol => resolve_lane_valid_before(&template)?,
                     TempoNonceMode::Parallel(nonce_key) => {
                         req.set_nonce_key(nonce_key);
-                        template.valid_before
+                        resolve_lane_valid_before(&template)?
                     }
                     TempoNonceMode::Expiring => {
                         req.set_nonce_key(TEMPO_EXPIRING_NONCE_KEY);
@@ -819,6 +811,20 @@ fn resolve_nonce_mode(
         key if key == TEMPO_EXPIRING_NONCE_KEY => Ok(TempoNonceMode::Expiring),
         key if key.is_zero() => Ok(TempoNonceMode::Protocol),
         key => Ok(TempoNonceMode::Parallel(key)),
+    }
+}
+
+/// Resolve the absolute `valid_before` of a protocol or 2D nonce template:
+/// `valid_before` as given, or `valid_for_secs` from now. The window starts
+/// when txgen builds the transaction, also with `--defer-signing` (its nonce
+/// is fixed then), so a stream must be sent within it.
+fn resolve_lane_valid_before(template: &TempoTemplate) -> Result<Option<u64>> {
+    match (template.valid_before, template.valid_for_secs) {
+        (Some(_), Some(_)) => {
+            bail!("Tempo templates must set either `valid_before` or `valid_for_secs`, not both");
+        }
+        (valid_before, None) => Ok(valid_before),
+        (None, Some(valid_for_secs)) => Ok(Some(valid_before_from_now(valid_for_secs)?.get())),
     }
 }
 
@@ -1204,7 +1210,10 @@ mod tests {
     use alloy_provider::{Provider, ProviderBuilder};
     use alloy_transport::mock::Asserter;
     use rand::{rngs::StdRng, SeedableRng};
-    use std::collections::HashMap;
+    use std::{
+        collections::HashMap,
+        time::{SystemTime, UNIX_EPOCH},
+    };
     use tempo_primitives::TEMPO_TX_TYPE_ID;
     use txgen_core::{
         AccountManager, AccountPoolDef, AccountRef, ArtifactManager, CallDef, GasConfig, GenValue,
@@ -1948,6 +1957,63 @@ nonce_key:
             let error = adapter.build_request(template.clone(), &mut ctx).err().unwrap();
             assert!(error.to_string().contains("does not match pending nonce"));
         }
+    }
+
+    #[test]
+    fn test_valid_for_secs_sets_valid_before_on_protocol_and_2d_nonces() {
+        let accounts = test_accounts();
+        let artifacts = ArtifactManager::empty();
+        let gas = GasConfig::default();
+        let mut nonces = NonceTracker::new();
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut ctx = BuildContext::new(1, &gas, &accounts, &artifacts, &mut nonces, &mut rng);
+        let adapter = TempoAdapter::new();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+
+        let sender = accounts.get_by_index("users", 0).unwrap().address();
+        for nonce_key in [U256::ZERO, U256::from(42)] {
+            let key = if nonce_key.is_zero() {
+                sender.0 .0
+            } else {
+                compute_parallel_scheduling_key(sender, nonce_key)
+            };
+            ctx.nonces.reset(key, 0);
+            let mut template = base_template(TempoTxType::Tempo);
+            template.nonce_key = Some(GenValue::Literal(nonce_key));
+            template.valid_for_secs = Some(300);
+            let request = adapter.build_request(template.clone(), &mut ctx).unwrap();
+            let valid_before = request.request.valid_before.map(NonZeroU64::get).unwrap();
+            assert!((now + 300..=now + 310).contains(&valid_before), "{valid_before} vs {now}");
+
+            template.valid_before = Some(now + 600);
+            let error = adapter.build_request(template.clone(), &mut ctx).err().unwrap();
+            assert!(error.to_string().contains("not both"), "{error}");
+
+            template.valid_before = None;
+            template.valid_for_secs = Some(301);
+            assert!(adapter.build_request(template, &mut ctx).is_err());
+        }
+    }
+
+    #[test]
+    fn test_expiring_nonce_valid_for_secs_allows_300s() {
+        let accounts = test_accounts();
+        let artifacts = ArtifactManager::empty();
+        let gas = GasConfig::default();
+        let mut nonces = NonceTracker::new();
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut ctx = BuildContext::new(1, &gas, &accounts, &artifacts, &mut nonces, &mut rng);
+        let adapter = TempoAdapter::new();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+
+        let mut template = base_template(TempoTxType::Tempo);
+        template.expiring_nonce = true;
+        template.valid_for_secs = Some(300);
+        let request = adapter.build_request(template.clone(), &mut ctx).unwrap();
+        let valid_before = request.request.valid_before.map(NonZeroU64::get).unwrap();
+        assert!((now + 300..=now + 310).contains(&valid_before), "{valid_before} vs {now}");
+        template.valid_for_secs = Some(301);
+        assert!(adapter.build_request(template, &mut ctx).is_err());
     }
 
     #[test]

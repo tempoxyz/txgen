@@ -16,12 +16,13 @@ use tempo_alloy::rpc::TempoTransactionRequest;
 use tempo_primitives::TempoTxEnvelope;
 use txgen_core::{AccountManager, LateSignSpec, WorkloadSpec};
 
-/// Longest expiring-nonce validity window accepted on every Tempo hardfork.
+/// Longest `valid_for_secs` window txgen accepts.
 ///
 /// tempo-primitives no longer exports this limit: it is hardfork-dependent
-/// (`TempoHardfork::expiring_nonce_max_expiry_secs`, 300s from T11). Keep the
-/// pre-T11 bound so signed payloads stay valid on any network.
-const TEMPO_EXPIRING_NONCE_MAX_EXPIRY_SECS: u64 = 30;
+/// (`TempoHardfork::expiring_nonce_max_expiry_secs`: 30s before T11, 300s from
+/// T11). txgen accepts the T11 bound; a pre-T11 network rejects an expiring
+/// transaction whose window is over 30s, so keep such presets at 30s or less.
+const TEMPO_VALID_FOR_SECS_MAX: u64 = 300;
 
 /// Discriminator for relative Tempo expiring-nonce signing.
 pub const FORMAT_TEMPO_EXPIRING_RELATIVE: &str = "tempo_expiring_relative";
@@ -127,9 +128,9 @@ pub fn sign_tempo_expiring(
 }
 
 pub(crate) fn validate_valid_for_secs(valid_for_secs: u64) -> Result<()> {
-    if valid_for_secs == 0 || valid_for_secs > TEMPO_EXPIRING_NONCE_MAX_EXPIRY_SECS {
+    if valid_for_secs == 0 || valid_for_secs > TEMPO_VALID_FOR_SECS_MAX {
         bail!(
-            "Tempo expiring transactions require `valid_for_secs` in the range 1..={TEMPO_EXPIRING_NONCE_MAX_EXPIRY_SECS}"
+            "Tempo transactions require `valid_for_secs` in the range 1..={TEMPO_VALID_FOR_SECS_MAX}"
         );
     }
     Ok(())
@@ -144,5 +145,5 @@ pub(crate) fn valid_before_from_now(valid_for_secs: u64) -> Result<NonZeroU64> {
         .as_secs()
         .checked_add(valid_for_secs)
         .and_then(NonZeroU64::new)
-        .ok_or_else(|| eyre::eyre!("Tempo expiring `valid_before` overflowed Unix time"))
+        .ok_or_else(|| eyre::eyre!("Tempo `valid_before` overflowed Unix time"))
 }
