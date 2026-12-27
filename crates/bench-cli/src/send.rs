@@ -89,6 +89,7 @@ pub async fn execute(args: SendArgs) -> Result<()> {
         .wrap_err("failed to configure deferred signing")?
         .map(|signer| Arc::new(signer) as Arc<dyn LateSigner>);
 
+    bench_core::rpc_batch::set_rpc_batch(args.rpc_batch);
     let senders = SenderFactory {
         endpoints,
         config: SenderConfig {

@@ -39,9 +39,9 @@ prometheus_remote_write = { git = "https://github.com/theduke/prom-write", rev =
 prost = "0.12"
 flate2 = "1"
 humantime = "2"
+alloy-rpc-client = "2"
 
 [dev-dependencies]
-alloy-rpc-client = "2"
 snap = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "test-util"] }
