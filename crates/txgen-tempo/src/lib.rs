@@ -8,7 +8,8 @@ pub mod zone_auth;
 
 pub use late_sign::TempoLateSigner;
 use late_sign::{
-    valid_before_from_now, validate_valid_for_secs, SignerLocator, TempoExpiringPayload,
+    unpad_signature, valid_before_from_now, validate_valid_for_secs, SignerLocator,
+    TempoExpiringPayload, PADDED_BENCHMARK_CHAIN_ID,
 };
 use nonce::prefetch_parallel_nonces;
 
@@ -59,6 +60,8 @@ const INLINE_ACCESS_KEY_START_INDEX: u32 = 1_000_000;
 /// Extract the signed validity deadline for bench's shared pending tracker.
 /// Unknown/non-Tempo envelopes retain the generic inclusion timeout.
 pub fn transaction_expiry(raw: &Bytes) -> Option<u64> {
+    let unpadded = unpad_signature(raw);
+    let raw = unpadded.as_ref().unwrap_or(raw);
     TempoTxEnvelope::decode_2718(&mut raw.as_ref())
         .ok()?
         .as_aa()?
@@ -83,6 +86,7 @@ pub struct TempoAdapter {
     nonce_rpc: OnceLock<NonceRpc>,
     /// Keychain setup state keyed by setup step id.
     keychain_setups: HashMap<String, TempoKeychainSetup>,
+    padded_signatures: bool,
 }
 
 struct NonceRpc {
@@ -201,6 +205,12 @@ impl TempoAdapter {
     /// [`Self::prefetch_nonces`] when `--rpc` is supplied.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Generate 1 KiB signature envelopes for the isolated TIP-20 benchmark.
+    pub fn with_benchmark_padded_signatures(mut self, enabled: bool) -> Self {
+        self.padded_signatures = enabled;
+        self
     }
 
     fn register_keychain_setup(&mut self, step_id: &str, setup: TempoKeychainSetup) -> Result<()> {
@@ -487,6 +497,11 @@ impl NetworkAdapter for TempoAdapter {
                     is_expiring &&
                     template.valid_for_secs.is_some() &&
                     template.auth.is_none();
+                if self.padded_signatures &&
+                    (!is_late_sign || ctx.chain_id != PADDED_BENCHMARK_CHAIN_ID)
+                {
+                    bail!("padded signatures require --defer-signing, direct expiring-nonce transactions and chain ID 42429");
+                }
                 let valid_before = match nonce_mode {
                     TempoNonceMode::Protocol => template.valid_before,
                     TempoNonceMode::Parallel(nonce_key) => {
@@ -548,6 +563,7 @@ impl NetworkAdapter for TempoAdapter {
                             valid_for_secs: template
                                 .valid_for_secs
                                 .expect("late signing requires valid_for_secs"),
+                            padded_signature: self.padded_signatures,
                             request: req.clone(),
                         }
                         .into_spec()?,

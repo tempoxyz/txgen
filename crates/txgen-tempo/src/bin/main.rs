@@ -9,6 +9,8 @@ use txgen_tempo::{
 #[derive(Parser)]
 #[command(name = "txgen-tempo", about = "Tempo transaction generator")]
 struct Cli {
+    #[arg(long, global = true, hide = true)]
+    bench_padded_signatures: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -26,8 +28,15 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    match Cli::parse().command {
-        Command::Txgen(command) => txgen_cli::run_command(TempoAdapter::new(), command).await,
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Txgen(command) => {
+            txgen_cli::run_command(
+                TempoAdapter::new().with_benchmark_padded_signatures(cli.bench_padded_signatures),
+                command,
+            )
+            .await
+        }
         Command::AuthTokenMap(args) => run_auth_token_map(args).await,
         Command::Fund(args) => run_fund(args).await,
     }
