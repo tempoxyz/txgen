@@ -13,7 +13,7 @@ use alloy_primitives::TxHash;
 use alloy_provider::{DynProvider, Provider};
 use eyre::{eyre, Result};
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -226,23 +226,26 @@ impl Inner {
 
     /// Resolve hash-only observations and report whether included hashes need receipts.
     fn dispatch_hashes(&self, hashes: impl Iterator<Item = TxHash>) -> bool {
-        let mut state = self.state.lock().expect("receipt tracker state");
+        let mut included = Vec::new();
         let mut needs_receipts = false;
+        let mut state = self.state.lock().expect("receipt tracker state");
         for hash in hashes {
-            if let Some(waiters) = state.pending.get_mut(&hash) {
-                needs_receipts |= waiters.values().any(|interest| interest.receipt);
-                let included: Vec<_> = waiters
-                    .iter()
-                    .filter_map(|(&id, interest)| (!interest.receipt).then_some(id))
-                    .collect();
-                for id in included {
-                    let interest = waiters.remove(&id).expect("included interest exists");
-                    let _ = interest.sender.send(Ok(Inclusion::Included(None)));
+            if let Entry::Occupied(mut entry) = state.pending.entry(hash) {
+                let waiters = entry.get_mut();
+                for (_, interest) in waiters.extract_if(|_, interest| !interest.receipt) {
+                    included.push(interest.sender);
                 }
                 if waiters.is_empty() {
-                    state.pending.remove(&hash);
+                    entry.remove();
+                } else {
+                    needs_receipts = true;
                 }
             }
+        }
+        // Waking a waiter can immediately enqueue another registration on this lock.
+        drop(state);
+        for sender in included {
+            let _ = sender.send(Ok(Inclusion::Included(None)));
         }
         needs_receipts
     }
@@ -406,6 +409,62 @@ mod tests {
             "effectiveGasPrice": "0x1",
             "type": "0x2"
         })
+    }
+
+    fn ready_tracker() -> ReceiptTracker {
+        let tracker = tracker(&Asserter::new());
+        {
+            let mut state = tracker.0.state.lock().unwrap();
+            state.running = true;
+            state.ready.send_replace(Some(Ok(())));
+        }
+        tracker
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn earlier_deadlines_cancellation_and_rollback() {
+        let tracker = ready_tracker();
+        let hash = B256::with_last_byte(1);
+        let other = B256::with_last_byte(2);
+        let late = tracker.prepare().await.unwrap().register(hash, false, Some(70)).unwrap();
+        let cancelled = tracker.prepare().await.unwrap().register(other, true, Some(40)).unwrap();
+        let early = tracker.prepare().await.unwrap().register(hash, true, Some(50)).unwrap();
+        let timeless = tracker.prepare().await.unwrap().register(other, false, None).unwrap();
+        drop(cancelled);
+        tracker.0.expire(49);
+        assert_eq!(tracker.0.state.lock().unwrap().pending[&hash].len(), 2);
+        tracker.0.expire(50);
+        assert!(matches!(early.observe().await.unwrap(), Inclusion::Expired));
+        // A new interest on a rolled-back head can have an earlier deadline.
+        let back = tracker.prepare().await.unwrap().register(hash, false, Some(43)).unwrap();
+        tracker.0.expire(42);
+        assert_eq!(tracker.0.state.lock().unwrap().pending[&hash].len(), 2);
+        tracker.0.expire(43);
+        assert!(matches!(back.observe().await.unwrap(), Inclusion::Expired));
+        tracker.0.expire(70);
+        assert!(matches!(late.observe().await.unwrap(), Inclusion::Expired));
+        tracker.0.expire(u64::MAX);
+        assert!(!tracker.0.dispatch_hashes([other].into_iter()));
+        assert!(matches!(timeless.observe().await.unwrap(), Inclusion::Included(None)));
+        assert!(tracker.0.stop_if_idle());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mixed_waiters_keep_receipt_dependencies() {
+        let tracker = ready_tracker();
+        for i in 0..128_u64 {
+            let hash = alloy_primitives::keccak256(i.to_be_bytes());
+            let full = tracker.prepare().await.unwrap().register(hash, true, Some(i)).unwrap();
+            let plain = tracker.prepare().await.unwrap().register(hash, false, Some(i)).unwrap();
+            assert!(tracker.0.dispatch_hashes([hash, hash].into_iter()));
+            assert!(matches!(plain.observe().await.unwrap(), Inclusion::Included(None)));
+            assert_eq!(tracker.0.state.lock().unwrap().pending[&hash].len(), 1);
+            tracker.0.dispatch(vec![serde_json::from_value(receipt(hash, i)).unwrap()]);
+            tracker.0.expire(i);
+            assert_eq!(full.wait().await.unwrap().transaction_hash(), hash);
+            assert!(tracker.0.state.lock().unwrap().pending.is_empty());
+        }
+        assert!(tracker.0.stop_if_idle());
     }
 
     #[tokio::test(start_paused = true)]

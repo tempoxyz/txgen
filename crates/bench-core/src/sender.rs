@@ -1232,21 +1232,19 @@ impl Sender {
     }
 
     fn next_ready_index(&self) -> Option<usize> {
-        let mut blocked_keys = self.active_keys.clone();
-
+        // Earlier blocked transactions reserve their keys for this scan only.
+        let mut waiting = HashSet::new();
         for (index, pending) in self.pending.iter().enumerate() {
-            let is_blocked = pending.scheduling_keys().any(|key| blocked_keys.contains(key)) ||
+            let blocked = pending
+                .scheduling_keys()
+                .any(|key| self.active_keys.contains(key) || waiting.contains(key)) ||
                 pending.depends_on.iter().any(|id| !self.completed_setup.contains(id));
 
-            if is_blocked {
-                for key in pending.scheduling_keys() {
-                    blocked_keys.insert(*key);
-                }
-            } else {
+            if !blocked {
                 return Some(index);
             }
+            waiting.extend(pending.scheduling_keys().copied());
         }
-
         None
     }
 
@@ -1806,6 +1804,87 @@ mod tests {
 
     fn mocked_provider(asserter: Asserter) -> DynProvider<AnyNetwork> {
         ProviderBuilder::new_with_network::<AnyNetwork>().connect_mocked_client(asserter).erased()
+    }
+
+    fn scheduling_key(i: u64) -> SchedulingKey {
+        let mut key = [0; 20];
+        key[12..].copy_from_slice(&i.to_be_bytes());
+        SchedulingKey::from(key)
+    }
+
+    fn local_sender(input: Asserter) -> Sender {
+        Sender::new(
+            vec![mocked_provider(input)],
+            SenderConfig { max_concurrent: 7_500, ..Default::default() },
+            MetricsCollector::new_with_latencies(RunClock::new(), false),
+        )
+        .unwrap()
+    }
+
+    fn request(key: SchedulingKey) -> PendingTx {
+        PendingTx {
+            depends_on: Vec::new(),
+            queue_id: 0,
+            phase: TxPhase::Workload,
+            id: None,
+            raw: Bytes::new(),
+            late_sign: None,
+            sender: None,
+            submission_keys: vec![key],
+            inclusion_keys: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduler_matches_ordering_constraints() {
+        let mut sender = local_sender(Asserter::new());
+        let keys = [scheduling_key(1), scheduling_key(2), scheduling_key(3)];
+        sender.completed_setup.insert("done".into());
+        for mask in 0usize..8 {
+            sender.active_keys.clear();
+            for (i, key) in keys.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    sender.active_keys.insert(*key);
+                }
+            }
+            assert!(sender.next_ready_index().is_none());
+            // Enumerate every nonempty subset of three keys at each queue position
+            // and both outcomes of an explicit prerequisite.
+            for mut code in 0usize..14usize.pow(3) {
+                for _ in 0..3 {
+                    let choice = code % 14;
+                    code /= 14;
+                    let mut tx = request(keys[0]);
+                    tx.submission_keys.clear();
+                    tx.phase = TxPhase::Setup;
+                    tx.depends_on.push(if choice >= 7 { "done" } else { "missing" }.into());
+                    for (i, key) in keys.iter().enumerate() {
+                        if (choice % 7 + 1) & (1 << i) != 0 {
+                            if i == 2 {
+                                tx.inclusion_keys.push(*key);
+                            } else {
+                                tx.submission_keys.push(*key);
+                            }
+                        }
+                    }
+                    sender.pending.push_back(tx);
+                }
+                // A key in an earlier waiting transaction still blocks this one.
+                let expected = (0..sender.pending.len()).find(|&i| {
+                    let tx = &sender.pending[i];
+                    tx.depends_on.iter().all(|id| sender.completed_setup.contains(id)) &&
+                        tx.scheduling_keys().all(|key| {
+                            !sender.active_keys.contains(key) &&
+                                sender.pending.iter().take(i).all(|earlier| {
+                                    !earlier.submission_keys.contains(key) &&
+                                        !earlier.inclusion_keys.contains(key)
+                                })
+                        })
+                });
+                assert_eq!(sender.next_ready_index(), expected);
+                sender.pending.clear();
+            }
+        }
     }
 
     #[tokio::test]
