@@ -4,6 +4,8 @@
 //! - Respecting scheduling key ordering (shared key = sequential, disjoint keys = parallel)
 //! - Applying rate limiting
 
+mod pacing;
+
 use crate::{
     clock::unix_ms,
     metrics::MetricsCollector,
@@ -16,6 +18,7 @@ use alloy_primitives::{keccak256, Address, Bytes, TxHash, U256};
 use alloy_provider::{DynProvider, Provider};
 use alloy_transport::RpcError;
 use eyre::{Context, Result};
+use pacing::{Gate, Pacing};
 use rand::seq::IndexedRandom;
 use reqwest::header::HeaderMap;
 use std::{
@@ -810,6 +813,7 @@ impl PendingTx {
 
 /// Transaction sender.
 pub struct Sender {
+    pacing: Option<Pacing>,
     transaction_expiry: Option<Arc<TransactionExpiry>>,
     max_pending: Option<NonZeroUsize>,
     in_flight_pending: usize,
@@ -876,6 +880,7 @@ impl Sender {
 
         let receipt_tracker = ReceiptTracker::new(endpoints[0].provider().clone());
         Ok(Self {
+            pacing: None,
             max_pending: None,
             transaction_expiry: None,
             in_flight_pending: 0,
@@ -915,6 +920,9 @@ impl Sender {
     /// rejection. Missing receipts fail the sender rather than silently refill it.
     pub fn with_max_pending(mut self, limit: NonZeroUsize) -> Self {
         self.max_pending = Some(limit);
+        if self.rate_limiter.as_ref().is_some_and(|limiter| limiter.schedule.is_empty()) {
+            self.pacing = Some(Pacing::default());
+        }
         self
     }
 
@@ -961,6 +969,10 @@ impl Sender {
     /// are sent sequentially, while transactions with disjoint key sets can be
     /// sent in parallel.
     pub async fn send(&mut self, tx: GeneratedTx) -> Result<()> {
+        if let Some(pacing) = &mut self.pacing {
+            pacing.input_ready();
+        }
+
         if let Some(error) = self.deferred_error.take() {
             // A previous call dispatched its own transaction before discovering
             // an older authentication failure. Report that failure before
@@ -1042,6 +1054,11 @@ impl Sender {
             self.deferred_error = Some(failure.error);
         }
 
+        if self.pending.is_empty() &&
+            let Some(pacing) = &mut self.pacing
+        {
+            pacing.await_input();
+        }
         Ok(())
     }
 
@@ -1080,6 +1097,9 @@ impl Sender {
             }
         }
 
+        if let Some(pacing) = &mut self.pacing {
+            pacing.report();
+        }
         match first_error {
             Some(error) => Err(error),
             None => Ok(()),
@@ -1150,6 +1170,14 @@ impl Sender {
         Ok(())
     }
 
+    fn record_blocked(&mut self, gate: Gate) {
+        if !self.pending.is_empty() &&
+            let Some(pacing) = &mut self.pacing
+        {
+            pacing.blocked(gate);
+        }
+    }
+
     async fn pump(&mut self) -> std::result::Result<(), DispatchPreparationError> {
         loop {
             self.drain_completions();
@@ -1167,19 +1195,22 @@ impl Sender {
             }
 
             if self.max_pending.is_some_and(|limit| self.in_flight_pending >= limit.get()) {
+                self.record_blocked(Gate::Pending);
                 break;
             }
 
             let Some(index) = self.next_ready_index() else {
+                self.record_blocked(Gate::Keys);
                 break;
             };
 
             let Ok(permit) = self.semaphore.clone().try_acquire_owned() else {
+                self.record_blocked(Gate::Rpc);
                 break;
             };
 
             if let Some(limiter) = &self.rate_limiter &&
-                let Some(delay) = limiter.try_acquire_or_delay()
+                let Some(delay) = limiter.acquire(self.pacing.as_mut())
             {
                 drop(permit);
                 tokio::time::sleep(delay).await;
@@ -1744,29 +1775,39 @@ impl RateLimiter {
     }
 
     fn try_acquire_or_delay(&self) -> Option<Duration> {
+        self.acquire(None)
+    }
+
+    fn acquire(&self, pacing: Option<&mut Pacing>) -> Option<Duration> {
         let mut state = self.state.lock().expect("rate limiter mutex poisoned");
         let now = Instant::now();
         // Before the schedule starts (e.g. during warmup), hold its first step.
         let elapsed = state.started.map_or(Duration::ZERO, |started| now.duration_since(started));
         let rate = self.rate_at(elapsed);
         let burst_capacity = (rate * RATE_LIMITER_MAX_BURST.as_secs_f64()).max(1.0);
-        state.refill(now, rate, burst_capacity);
+        let lost = state.refill(now, rate, burst_capacity);
 
-        if state.tokens >= 1.0 {
+        let delay = if state.tokens >= 1.0 {
             state.tokens -= 1.0;
             None
         } else {
             let missing_tokens = 1.0 - state.tokens;
             Some(Duration::from_secs_f64(missing_tokens / rate))
+        };
+        if let Some(pacing) = pacing {
+            pacing.observe(now, lost, state.tokens, delay.is_none(), rate);
         }
+        delay
     }
 }
 
 impl RateLimiterState {
-    fn refill(&mut self, now: Instant, rate: f64, burst_capacity: f64) {
+    fn refill(&mut self, now: Instant, rate: f64, burst_capacity: f64) -> f64 {
         let new_tokens = now.duration_since(self.last_refill).as_secs_f64() * rate;
-        self.tokens = (self.tokens + new_tokens).min(burst_capacity);
+        let available = self.tokens + new_tokens;
+        self.tokens = available.min(burst_capacity);
         self.last_refill = now;
+        available - self.tokens
     }
 }
 
